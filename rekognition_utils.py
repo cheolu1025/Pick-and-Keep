@@ -59,7 +59,7 @@ def _cached(kind: str, image_bytes: bytes, params: str, fetch):
     data = fetch()                                  # 실패하면 예외 → 캐시에 남기지 않음
     _counts.calls = getattr(_counts, "calls", 0) + 1
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = f"{path}.{threading.get_ident()}.tmp"     # 다 쓴 뒤 바꿔치기 (쓰다 만 파일 방지)
+    tmp = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"   # 다 쓴 뒤 바꿔치기 (쓰다 만 파일 방지)
     with open(tmp, "w", encoding="utf-8") as fp:
         json.dump(data, fp, ensure_ascii=False)
     os.replace(tmp, path)

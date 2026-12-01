@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}분류하고 있어요 · Pick & Keep{% endblock %}
+{% block content %}
+<h1 class="page-title">분류하고 있어요</h1>
+<p class="page-sub">사진은 다 올라갔어요. 이 창을 닫아도 분류는 계속돼요.<br>끝나면 보관할 사진을 고르는 화면으로 바로 넘어가요.</p>
+
+<div class="processing">
+  <div class="progress" id="progress">
+    <div class="progress-head">
+      <strong id="progress-text">분류 중 {{ done }} / {{ total }}장</strong>
+      <span class="progress-pct" id="progress-pct">{{ (done / total * 100)|round|int if total else 0 }}%</span>
+    </div>
+    <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="progress-track">
+      <div class="progress-bar" id="progress-bar"></div>
+    </div>
+  </div>
+  <div class="processing-warn" id="warn" hidden>
+    <p>분류가 1분 넘게 진행되지 않고 있어요. 서버의 워커(worker.py)가 꺼져 있을 수 있어요.</p>
+    <button type="button" class="btn" id="run-now">남은 사진 지금 바로 분류하기</button>
+  </div>
+  <div class="processing-done" id="done"></div>
+</div>
+
+<script>
+(() => {
+  const url = "{{ url_for('batch_status', batch_id=batch_id) }}";
+  const bar = document.getElementById('progress-bar'), pctEl = document.getElementById('progress-pct');
+  const text = document.getElementById('progress-text'), box = document.getElementById('done');
+  const warn = document.getElementById('warn');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  document.getElementById('run-now').addEventListener('click', async e => {
+    e.target.disabled = true; e.target.textContent = '분류하는 중… (조금 걸려요)';
+    const r = await fetch("{{ url_for('run_now', batch_id=batch_id) }}", { method: 'POST' });
+    window.location = (await r.json()).redirect;
+  });
+  let last = -1, lastChange = Date.now() - {{ (waited * 1000)|int }};
+  function draw(done, total) {
+    const pct = total ? Math.round(done / total * 100) : 0;
+    bar.style.width = Math.max(pct, 3) + '%';
+    bar.dataset.stage = pct < 33 ? 'red' : pct < 66 ? 'orange' : 'green';
+    pctEl.textContent = pct + '%';
+    text.textContent = `분류 중 ${done} / ${total}장`;
+  }
+  draw({{ done }}, {{ total }});
+  async function tick() {
+    try {
+      const s = await (await fetch(url, { cache: 'no-store' })).json();
+      draw(s.done, s.total);
+      if (s.done !== last) {           // 끝난 사진부터 작게 보여준다
+        last = s.done; lastChange = Date.now(); warn.hidden = true;
+        box.innerHTML = s.photos.map(p => p.thumb
+          ? `<img src="/tmp/{{ batch_id }}/${encodeURIComponent(p.thumb)}" alt="" title="${esc(p.name)}">`
+          : `<span title="${esc(p.name)}">!</span>`).join('');
+      } else if (Date.now() - lastChange > 60000) {
+        warn.hidden = false;           // 1분 동안 하나도 안 끝나면 워커 확인 안내
+      }
+      if (s.ready) { window.location.reload(); return; }
+    } catch (e) { console.error(e); }
+    setTimeout(tick, 2000);
+  }
+  setTimeout(tick, 2000);
+})();
+</script>
+{% endblock %}

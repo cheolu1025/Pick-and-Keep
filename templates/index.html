@@ -19,7 +19,7 @@
       {% endwith %}
 
       <form class="upload" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data" id="upload-form"
-            data-concurrency="{{ concurrency }}">
+            data-concurrency="{{ concurrency }}" data-sqs="{{ '1' if use_sqs else '' }}">
         <input type="file" id="photos" name="photos" multiple
                accept=".jpg,.jpeg,.png,.heic,.heif,image/jpeg,image/png,image/heic">
         <div class="actions" id="actions">
@@ -99,7 +99,8 @@
     bar.dataset.stage = pct < 33 ? 'red' : pct < 66 ? 'orange' : 'green';
     track.setAttribute('aria-valuenow', pct);
     pctEl.textContent = pct + '%';
-    text.textContent = done < total ? `분류 중 ${done} / ${total}장` : `${total}장 분류 완료!`;
+    const verb = form.dataset.sqs ? '올리는 중' : '분류 중';
+    text.textContent = done < total ? `${verb} ${done} / ${total}장` : (form.dataset.sqs ? `${total}장 올리기 완료!` : `${total}장 분류 완료!`);
     fileEl.textContent = name ? `지금: ${name}` : '';
   }
 

@@ -317,3 +317,16 @@ a.saved-box:hover b { text-decoration: underline; text-underline-offset: 6px; }
 .group-form { display: inline; }
 .photo-meta .group-select { font-size: .9rem; }
 .api-count { margin: 10px 0 0; color: var(--muted); }
+
+/* ---------- 처리 중 화면 (SQS) ---------- */
+.processing { max-width: 520px; margin: 40px auto 0; }
+.processing-warn { color: var(--hold); font-size: .88rem; margin-top: 14px; }
+.processing-done { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; margin-top: 28px; }
+.processing-done img, .processing-done span { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--line); }
+.processing-done span { display: grid; place-items: center; color: var(--hold); font-weight: 700; }
+.processing-warn p { margin: 0 0 10px; }
+
+/* 긴 파일 이름 때문에 첫 화면이 옆으로 넓어지지 않게 */
+.hero > * { min-width: 0; }
+.progress-file { max-width: 100%; }
+.panel-top { flex-wrap: wrap; gap: 6px 16px; }
