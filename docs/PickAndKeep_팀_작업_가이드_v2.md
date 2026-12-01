@@ -1,11 +1,11 @@
-# Pick & Keep 팀 작업 가이드 (v2.3, 11/24 업데이트)
+# Pick & Keep 팀 작업 가이드 (v2.4, 12/01 업데이트)
 
 > 박철우(A: 인프라·저장 담당), 유채민(B: AI·분류·화면 담당)이 각자 무엇을 하고, 무엇을 함께 맞춰야 하는지 정리한 문서입니다.
 > 저장소에 `docs/` 폴더를 만들어 이 파일을 넣어두고 같이 보면 좋습니다.
 
 ---
 
-## 0-1. 🆕 v2.1~v2.3 변경 사항 (11/22~11/24)
+## 0-1. 🆕 v2.1~v2.4 변경 사항 (11/22~12/01)
 
 | 구분 | 내용 | 영향 |
 |---|---|---|
@@ -21,6 +21,7 @@
 | 🆕 v2.3 그룹 저장 | `photos.category` 열 추가, `save_photo_record(..., category=None)` 선택 인자, `update_category(photo_id, category)` 추가. 값은 그룹 **key**(`"food"`, `"screenshot"` 등), 화면 이름은 B의 `classify.GROUP_INFO` | B: 저장 때 `category=r["final_group"]`, 보관함에서 그룹 변경 시 `update_category` |
 | 🆕 v2.3 라이프사이클 + 시연 모드 | `keep/` 90일 → Glacier IR 라이프사이클 규칙. 라이프사이클은 일 단위라 시연용으로 `KEEP_DEMO_MINUTES=3`이면 `archive_keep.py`(cron 1분)가 3분 지난 `keep/` 사진을 바로 Glacier IR로 전환. S3 key 그대로 | 없음 (B 코드 변경 없음, 전환된 사진도 `get_photo_url`로 바로 열림) |
 | 🆕 v2.3 웹 배포 | EC2에 nginx(80) → gunicorn(`--timeout 120`) → Flask, systemd 자동 실행. 사이트 입구에 비밀번호(팀 공용 계정, A가 따로 전달). 설정 파일은 `deploy/` | B: 서버에서는 `app.run()`(맨 아래 `if __name__`)이 실행되지 않음. 코드 반영은 A가 `git pull` + 재시작 |
+| 🆕 v2.4 SQS 서버 반영 (12/01) | A 계정에 큐 `pick-and-keep-classify`(표준, 기본 설정) 생성. 서버 `.env`에 `USE_SQS=true`, `SQS_QUEUE_URL`, `WORKER_THREADS=4`. 워커는 systemd 서비스 `pickandkeep-worker`(`deploy/pickandkeep-worker.service`). `cleanup_tmp.py`는 cron으로 매일 **한국 시간 04:00**(서버 UTC 19:00) | 없음. 서버 로그: `journalctl -u pickandkeep-worker`. 되돌리기: `USE_SQS=false` + 웹 재시작 (A가 처리) |
 | 🆕 v2.3 라벨 형식 | `labels` 항목에 `area`(사진에서 물체가 차지하는 비율)도 포함 가능. JSON으로 그대로 저장되므로 A 쪽 변경 없음 | 없음 |
 
 > 변경 기록과 이유는 `docs/PickAndKeep_기능정리_발표노트.md` 2장(결정 기록)에도 남긴다.
@@ -51,10 +52,10 @@ SQS 비동기 처리 도입이 확정되면서(11/17) A 쪽에 추가된 작업�
 
 **나중 (5~6주차)**
 - [x] ~~`db.py`에 `update_classification`, `get_status` 추가~~ → v2.1에서 취소 (B의 `result.json` 방식)
-- [ ] A 계정에 실제 SQS 큐(표준) 생성 → URL을 EC2의 `.env` `SQS_QUEUE_URL`에 입력
+- [x] A 계정에 실제 SQS 큐(표준) 생성 → URL을 EC2의 `.env` `SQS_QUEUE_URL`에 입력 (12/01)
   (EC2가 A 계정에 있어서 B 계정의 큐에는 접근할 수 없음)
-- [ ] `worker.py`용 systemd 서비스 등록 (Flask 서비스와 같은 방식, 재부팅 시 자동 실행)
-- [ ] gunicorn 실행 옵션에 `--timeout 120` 추가 (스위치를 끈 동기 방식에서 사진이 많을 때 502 방지)
+- [x] `worker.py`용 systemd 서비스 등록 (Flask 서비스와 같은 방식, 재부팅 시 자동 실행) (12/01)
+- [x] gunicorn 실행 옵션에 `--timeout 120` 추가 (스위치를 끈 동기 방식에서 사진이 많을 때 502 방지)
 
 **`.env`에 추가된 항목 (4-4 참고)**
 ```
@@ -250,6 +251,7 @@ SQS는 **업로드 → 분류** 사이에만 들어간다. A의 S3 저장, Presi
 - **안전장치**: `.env`의 `USE_SQS=false`면 기존 동기 방식 그대로 동작. 시연 직전 문제가 생겨도 바로 되돌릴 수 있음
 - **도입 시점**: 업로드 → 분류 → 저장 → 조회가 동기 방식으로 완성된 뒤 (5주차)
 - `photos.status` 열은 남아 있지만 v2.1부터 사용하지 않음 (항상 `done`)
+- ✅ **12/01 서버 반영 완료**: A 계정 큐 + 워커 systemd + `cleanup_tmp.py` cron. 인터넷에서 업로드 3장 → 큐 → 워커 분류 → 약 5초 뒤 분류 화면 준비 확인
 
 ### 4-3. 데이터 규칙
 
@@ -312,13 +314,17 @@ AWS_REGION=us-east-1
 S3_BUCKET_NAME=      # A: 실제 버킷 / B: 본인 테스트 버킷
 SNS_TOPIC_ARN=       # A만 사용
 DB_PATH=photos.db
-USE_SQS=false        # 🆕 SQS 사용 여부 (SQS 완성 전까지 false)
+USE_SQS=false        # 🆕 SQS 사용 여부 (서버는 12/01부터 true)
 SQS_QUEUE_URL=       # 🆕 A: 실제 큐 / B: 본인 테스트 큐
 HOLD_DAYS=60         # 🆕 v2.2: 보류 기간(일). 없으면 60
 HOLD_DEMO_MINUTES=   # 🆕 v2.2: 시연 모드. 값(예: 2)이 있으면 보류 기간이 그 분(分)으로 바뀜. 평소엔 비워 둠
 SITE_URL=            # 🆕 v2.2: 알림 메일 속 링크 (비우면 EC2가 자기 현재 주소를 자동으로 넣음)
 FLASK_SECRET_KEY=    # 🆕 v2.3: 서버는 무작위 값 (A가 setup_web.sh로 생성). 로컬은 비워도 됨
 KEEP_DEMO_MINUTES=   # 🆕 v2.3: 시연 모드. 값(예: 3)이 있으면 keep/ 사진이 그 분 뒤 Glacier IR로 전환. 평소엔 비워 둠 (A 서버만)
+USE_LOCAL_STORAGE=false  # B: true면 S3 대신 tmp/_local_store (화면 테스트용, 서버에서는 false)
+UPLOAD_CONCURRENCY=3     # B: 브라우저가 동시에 보내는 사진 수
+REKOGNITION_CACHE=true   # B: 같은 사진은 Rekognition 다시 안 부름
+WORKER_THREADS=4         # 🆕 v2.4: 워커가 동시에 분류하는 사진 수 (서버 4)
 ```
 - `.env`를 바꾸면 Flask를 재시작해야 반영됨 (서버에서는 A가 처리)
 
