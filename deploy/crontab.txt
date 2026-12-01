@@ -12,3 +12,7 @@
 # archive_keep.py: demo mode for keep/ -> Glacier IR. Does nothing (no log line)
 # unless .env KEEP_DEMO_MINUTES is set; the real 90-day move is the S3 lifecycle rule.
 * * * * * cd /home/ubuntu/Pick-and-Keep && mkdir -p logs && venv/bin/python archive_keep.py >> logs/archive_keep.log 2>&1
+
+# cleanup_tmp.py (B): delete upload folders in tmp/ older than 24 hours (keeps _cache).
+# Server clock is UTC, so 19:00 UTC = 04:00 KST (not during the day / demo).
+0 19 * * * cd /home/ubuntu/Pick-and-Keep && mkdir -p logs && venv/bin/python cleanup_tmp.py >> logs/cleanup_tmp.log 2>&1

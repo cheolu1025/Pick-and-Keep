@@ -1,0 +1,28 @@
+# systemd service: runs B's SQS worker (worker.py) and restarts it if it stops.
+# Install (on EC2, project folder):
+#   sudo cp deploy/pickandkeep-worker.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now pickandkeep-worker
+#   status : sudo systemctl status pickandkeep-worker
+#   restart: sudo systemctl restart pickandkeep-worker   (needed after .env or code changes)
+#   logs   : journalctl -u pickandkeep-worker -n 50
+# Only used when .env USE_SQS=true. Must run on the same server and folder as the
+# web app, because both read and write tmp/<batch_id>/.
+# To go back to the old way: set USE_SQS=false and restart pickandkeep (web only).
+[Unit]
+Description=Pick & Keep SQS worker (photo classification)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/Pick-and-Keep
+ExecStart=/home/ubuntu/Pick-and-Keep/venv/bin/python worker.py
+# print logs right away instead of buffering them
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+# On stop, worker.py finishes the photos it is classifying (it waits up to 60 s).
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target
