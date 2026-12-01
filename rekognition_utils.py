@@ -20,6 +20,7 @@ import random
 import threading
 
 import boto3
+from botocore.config import Config
 
 USE_MOCK = os.environ.get("REKOGNITION_MOCK", "false").lower() == "true"
 REGION = os.environ.get("AWS_REGION", "us-east-1")
@@ -68,7 +69,9 @@ def _cached(kind: str, image_bytes: bytes, params: str, fetch):
 def _rekognition():
     global _client
     if _client is None:  # boto3 클라이언트는 한 번만 만들고 재사용 (스레드 간 공유 가능)
-        _client = boto3.client("rekognition", region_name=REGION)
+        # 동시에 여러 장 보낼 때 '요청이 너무 많다(Throttling)'고 하면 잠깐 기다렸다 다시 시도
+        _client = boto3.client("rekognition", region_name=REGION,
+                               config=Config(retries={"max_attempts": 5, "mode": "standard"}))
     return _client
 
 

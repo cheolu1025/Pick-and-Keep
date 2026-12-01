@@ -32,6 +32,9 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-only-change-me")
 app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024  # 요청 하나당 최대 200MB
 
+# 브라우저가 한 번에 동시에 보내는 사진 수 (1이면 한 장씩 차례로, 시간 비교용)
+UPLOAD_CONCURRENCY = max(1, int(os.environ.get("UPLOAD_CONCURRENCY", "3")))
+
 db.init_db()  # A: photos 테이블이 없으면 만든다 (여러 번 불러도 괜찮음)
 
 # 저장 설정 확인: 버킷이 비었는데 로컬 저장도 안 켰으면 시작할 때 경고 (A 요청)
@@ -103,7 +106,8 @@ def _save_results(batch_path: str, results: list) -> None:
 
 @app.route("/")
 def index():
-    return render_template("index.html", film=_film_photos(6), banner=vault.old_hold_banner())
+    return render_template("index.html", film=_film_photos(6), banner=vault.old_hold_banner(),
+                           concurrency=UPLOAD_CONCURRENCY)
 
 
 SAMPLE_DIR = os.path.join(app.static_folder, "sample")
@@ -170,6 +174,15 @@ def finish_batch(batch_id):
                 results.append(json.load(fp))
     _save_results(batch_path, results)
 
+    # 업로드 전체에 걸린 시간 (브라우저가 잰 값) → 병렬 처리 효과 비교용
+    try:
+        meta = {"elapsed_ms": int(body.get("elapsed_ms") or 0),
+                "concurrency": int(body.get("concurrency") or 1)}
+    except (TypeError, ValueError):
+        meta = {"elapsed_ms": 0, "concurrency": 1}
+    with open(os.path.join(batch_path, "meta.json"), "w", encoding="utf-8") as fp:
+        json.dump(meta, fp)
+
     skipped = body.get("skipped") or []
     if skipped:
         flash(f"지원하지 않는 형식이라 제외했어요: {', '.join(skipped)}")
@@ -217,6 +230,10 @@ def classify_view(batch_id):
     api = {"calls": sum(r.get("api_calls", 0) for r in results),
            "hits": sum(r.get("cache_hits", 0) for r in results),
            "seconds": round(sum(r.get("seconds", 0) for r in results), 1)}
+    meta_file = os.path.join(path, "meta.json")
+    if os.path.exists(meta_file):
+        with open(meta_file, encoding="utf-8") as fp:
+            api.update(json.load(fp))
     aws_key_error = any(r.get("error_kind") == "aws_key" for r in results)
     return render_template("classify.html", batch_id=batch_id, groups=groups, api=api,
                            aws_key_error=aws_key_error,

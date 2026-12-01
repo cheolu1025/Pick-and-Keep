@@ -123,7 +123,8 @@
   <summary>판별 근거 보기 (개발용)</summary>
   <p class="api-count">Rekognition 호출 {{ api.calls }}번 · 저장해 둔 결과 사용 {{ api.hits }}번
     {% if api.calls + api.hits %}(호출 {{ '%.0f'|format(api.hits / (api.calls + api.hits) * 100) }}% 절약){% endif %}
-    · 분석 시간 합계 {{ api.seconds }}초</p>
+    · 분석 시간 합계 {{ api.seconds }}초
+    {% if api.elapsed_ms %}· 업로드부터 분류 끝까지 {{ '%.1f'|format(api.elapsed_ms / 1000) }}초 (동시에 {{ api.concurrency }}장씩){% endif %}</p>
   <table>
     <tr><th>파일</th><th>결과</th><th>그룹</th><th>기준 라벨</th><th>방법</th><th>점수</th><th>글자 줄</th><th>호출/캐시</th><th>초</th><th>근거</th></tr>
     {% for p in all_results %}
