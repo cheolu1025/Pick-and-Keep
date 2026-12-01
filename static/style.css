@@ -330,3 +330,7 @@ a.saved-box:hover b { text-decoration: underline; text-underline-offset: 6px; }
 .hero > * { min-width: 0; }
 .progress-file { max-width: 100%; }
 .panel-top { flex-wrap: wrap; gap: 6px 16px; }
+
+/* 저장 바: '안 함' 사진 안내 */
+.save-note { margin: 0; color: var(--muted); font-size: .86rem; }
+.card.touched[data-dest="skip"] img, .card[data-dest="skip"]:not([data-review="1"]) img { opacity: .4; }

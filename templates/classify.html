@@ -6,12 +6,14 @@
 {# ---------- 사진 한 장 (모든 칸에서 같이 씀) ---------- #}
 {% macro photo_card(p, current_group, review=false) %}
 {% set gl = (p.labels | selectattr('name', 'equalto', p.group_label) | list | first) if p.group_label else none %}
+{# 처음 보관 위치: 사진은 '보류'(애매하면 보류함 → 60일 뒤 다시 물어봄), 스크린샷·분석 실패는 '안 함' #}
+{% set d0 = 'skip' if (current_group == 'screenshot' or p.error) else 'hold' %}
 <article class="card"
          data-photo-id="{{ p.photo_id }}"
          data-ai-group="{{ 'screenshot' if p.is_screenshot else (p.group or 'etc') }}"
          data-group="{{ '' if review else current_group }}"
          data-review="{{ '1' if review else '' }}"
-         data-dest="skip"
+         data-dest="{{ d0 }}"
          data-size="{{ p.size or 0 }}">
   {% if p.thumb %}<img src="{{ url_for('tmp_image', batch_id=batch_id, filename=p.thumb) }}" alt="{{ p.original_name }}" loading="lazy">{% endif %}
   <p class="no"></p>
@@ -54,8 +56,8 @@
   <!-- 이 사진의 보관 위치 -->
   <div class="dest" role="group" aria-label="이 사진 보관 위치">
     <button type="button" data-dest="keep">평생</button>
-    <button type="button" data-dest="hold">보류</button>
-    <button type="button" data-dest="skip" class="on">안 함</button>
+    <button type="button" data-dest="hold" {% if d0 == 'hold' %}class="on"{% endif %}>보류</button>
+    <button type="button" data-dest="skip" {% if d0 == 'skip' %}class="on"{% endif %}>안 함</button>
   </div>
 </article>
 {% endmacro %}
@@ -155,6 +157,7 @@
     <span class="save-size" id="save-size"></span>
   </div>
   <p class="save-warn" id="save-warn" hidden></p>
+  <p class="save-note" id="save-note" hidden></p>
   <button type="button" id="save-btn">저장하기</button>
 </div>
 
@@ -176,6 +179,12 @@
   // ---- 그룹 바꾸기: 카드를 다른 칸으로 옮김 ----
   function moveTo(card, key) {
     card.dataset.group = key;
+    // 아직 보관 위치를 직접 고르지 않았다면 기본값: 스크린샷은 '안 함', 사진은 '보류'
+    if (!card.classList.contains('touched')) {
+      const d = key === 'screenshot' ? 'skip' : 'hold';
+      card.dataset.dest = d;
+      card.querySelectorAll('.dest button').forEach(b => b.classList.toggle('on', b.dataset.dest === d));
+    }
     const changed = key !== card.dataset.aiGroup;
     card.querySelector('.changed-mark').hidden = !changed;
     card.classList.toggle('is-changed', changed);
@@ -239,10 +248,16 @@
 
     const pending = section('review').querySelectorAll('.card').length;
     const warn = document.getElementById('save-warn');
+    const note = document.getElementById('save-note');
     const btn = document.getElementById('save-btn');
     warn.hidden = pending === 0;
     warn.textContent = pending ? `확인 필요 사진 ${pending}장을 먼저 골라주세요` : '';
+    // '안 함' 사진은 저장되지 않는다는 걸 저장 전에 분명히 보여준다
+    note.hidden = pending > 0 || count.skip === 0;
+    note.textContent = `'안 함' ${count.skip}장은 저장되지 않아요`;
     btn.disabled = pending > 0;
+    const saving = count.keep + count.hold;
+    btn.textContent = saving ? `${saving}장 저장하기` : '저장 없이 끝내기';
   }
 
   // ---- 이벤트 ----
@@ -284,7 +299,7 @@
       window.location = (await res.json()).redirect;
     } catch (err) {
       btn.disabled = false;
-      btn.textContent = '저장하기';
+      refresh();
       document.getElementById('save-warn').hidden = false;
       document.getElementById('save-warn').textContent = '저장 중 연결이 끊겼어요. 다시 눌러주세요.';
     }
