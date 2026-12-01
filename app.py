@@ -13,6 +13,8 @@ POST /upload 는 자바스크립트가 꺼져 있을 때를 위한 예비 경로
 """
 import json
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 from dotenv import load_dotenv
 
@@ -24,6 +26,8 @@ from flask import (Flask, abort, flash, jsonify, redirect, render_template,
 import classify
 import db
 import image_utils
+import pipeline
+import sqs_utils
 import storage
 import vault
 
@@ -31,62 +35,65 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-only-change-me")
 app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024  # 요청 하나당 최대 200MB
 
+# 브라우저가 한 번에 동시에 보내는 사진 수 (1이면 한 장씩 차례로, 시간 비교용)
+UPLOAD_CONCURRENCY = max(1, int(os.environ.get("UPLOAD_CONCURRENCY", "3")))
+
 db.init_db()  # A: photos 테이블이 없으면 만든다 (여러 번 불러도 괜찮음)
 
 # 저장 설정 확인: 버킷이 비었는데 로컬 저장도 안 켰으면 시작할 때 경고 (A 요청)
 if storage.problem():
     app.logger.warning("⚠ 저장 설정 오류: %s", storage.problem())
     print("\n⚠ 저장 설정 오류:", storage.problem(), "\n", flush=True)
-elif storage.mode() == "local":
+if sqs_utils.problem():
+    print("\n⚠ SQS 설정:", sqs_utils.problem(), "\n", flush=True)
+elif sqs_utils.enabled():
+    print("\nℹ USE_SQS=true: 분류는 worker.py가 합니다 (python worker.py 가 켜져 있어야 해요)\n", flush=True)
+if storage.mode() == "local" and not storage.problem():
     print("\nℹ USE_LOCAL_STORAGE=true: S3 대신 tmp/_local_store에 저장합니다 (테스트용)\n", flush=True)
 
 
 def _batch_path(batch_id: str) -> str:
-    # batch_id는 우리가 만든 12자리 hex만 허용 (경로 조작 방지)
-    if not (len(batch_id) == 12 and all(c in "0123456789abcdef" for c in batch_id)):
-        abort(404)
-    path = os.path.join(image_utils.TMP_DIR, batch_id)
-    if not os.path.isdir(path):
+    path = pipeline.batch_dir(batch_id)   # 12자리 hex만 허용 (경로 조작 방지)
+    if path is None:
         abort(404)
     return path
 
 
 def _process_one(file_storage, batch_path: str) -> dict:
-    """사진 한 장: 저장 → HEIC 변환 → 스크린샷 판별/라벨 → 썸네일"""
+    """사진 한 장: 저장 → 분류(HEIC 변환, 스크린샷 판별/라벨, 썸네일) → 결과 파일"""
     saved = image_utils.save_upload(file_storage, batch_path)
-    try:
-        path = image_utils.to_jpeg_if_heic(saved["path"])
-        result = classify.classify_photo(saved["original_name"], path)
-        thumb = image_utils.make_thumbnail(path)
-        result.update(
-            photo_id=saved["photo_id"],
-            original_name=saved["original_name"],
-            path=path,
-            thumb=os.path.basename(thumb),
-            size=os.path.getsize(saved["path"]),  # 원본 크기 = 확보 가능 용량 계산용
-            hash=image_utils.file_hash(saved["path"]),
-            error=None,
-        )
-    except Exception as e:  # 한 장 실패가 전체를 멈추지 않게
-        app.logger.exception("분류 실패: %s", saved["original_name"])
-        result = {"photo_id": saved["photo_id"], "original_name": saved["original_name"],
-                  "error": str(e), "is_screenshot": False, "labels": [], "thumb": None}
+    return pipeline.classify_saved(batch_path, saved["photo_id"], saved["original_name"],
+                                   saved["path"])
 
-    # 한 장씩 결과를 파일로 남겨둔다 (finish에서 모음)
-    with open(os.path.join(batch_path, f"{saved['photo_id']}.result.json"), "w",
-              encoding="utf-8") as fp:
-        json.dump(result, fp, ensure_ascii=False)
-    return result
+
+def _queue_one(file_storage, batch_path: str, batch_id: str) -> dict:
+    """SQS 방식: 원본만 저장하고 분류는 워커에게 맡긴다. 큐에 못 보내면 바로 분류(안전장치)"""
+    saved = image_utils.save_upload(file_storage, batch_path)
+    job = {"batch_id": batch_id, "photo_id": saved["photo_id"],
+           "file": os.path.basename(saved["path"]), "original_name": saved["original_name"]}
+    try:
+        pipeline.write_json(pipeline.job_path(batch_path, saved["photo_id"]), job)
+        sqs_utils.send_job(job)
+        return {"photo_id": saved["photo_id"], "queued": True}
+    except Exception:
+        app.logger.exception("SQS에 보내지 못해서 바로 분류합니다: %s", saved["original_name"])
+        return pipeline.classify_saved(batch_path, saved["photo_id"], saved["original_name"],
+                                       saved["path"])
+
+
+def _use_sqs() -> bool:
+    return sqs_utils.enabled() and bool(sqs_utils.queue_url())
 
 
 def _save_results(batch_path: str, results: list) -> None:
-    with open(os.path.join(batch_path, "result.json"), "w", encoding="utf-8") as fp:
-        json.dump(results, fp, ensure_ascii=False, indent=2)
+    # /status(2초마다)와 /classify가 동시에 부를 수 있어서 임시 파일 → os.replace
+    pipeline.write_json(os.path.join(batch_path, "result.json"), results)
 
 
 @app.route("/")
 def index():
-    return render_template("index.html", film=_film_photos(6), banner=vault.old_hold_banner())
+    return render_template("index.html", film=_film_photos(6), banner=vault.old_hold_banner(),
+                           concurrency=UPLOAD_CONCURRENCY, use_sqs=_use_sqs())
 
 
 SAMPLE_DIR = os.path.join(app.static_folder, "sample")
@@ -121,7 +128,9 @@ def _film_photos(n: int) -> list[dict]:
 # ---------- 한 장씩 업로드 (진행률 표시용) ----------
 @app.route("/batch", methods=["POST"])
 def create_batch():
-    batch_id, _ = image_utils.new_batch_dir()
+    batch_id, batch_path = image_utils.new_batch_dir()
+    pipeline.write_json(os.path.join(batch_path, "meta.json"),
+                        {"created_at": time.time(), "mode": "sqs" if _use_sqs() else "sync"})
     return jsonify(batch_id=batch_id)
 
 
@@ -133,30 +142,112 @@ def upload_one(batch_id):
         return jsonify(error="사진이 없어요."), 400
     if not image_utils.is_allowed(f.filename):
         return jsonify(error="지원하지 않는 형식", skipped=f.filename), 415
-    result = _process_one(f, batch_path)
-    return jsonify(photo_id=result["photo_id"], is_screenshot=result.get("is_screenshot"),
+    if _use_sqs():
+        result = _queue_one(f, batch_path, batch_id)
+    else:
+        result = _process_one(f, batch_path)
+    return jsonify(photo_id=result["photo_id"], queued=bool(result.get("queued")),
                    error=result.get("error"))
 
 
 @app.route("/batch/<batch_id>/finish", methods=["POST"])
 def finish_batch(batch_id):
-    """브라우저가 보낸 순서(photo_ids)대로 결과를 모아 result.json으로 저장"""
+    """업로드가 끝나면 브라우저가 보낸 순서(photo_ids)를 저장. 결과가 다 모이면 result.json으로 묶는다.
+    SQS 방식이면 아직 분류 중일 수 있어서, /classify가 처리 중 화면을 보여준다."""
     batch_path = _batch_path(batch_id)
     body = request.get_json(silent=True) or {}
-    results = []
-    for pid in body.get("photo_ids", []):
-        if not (len(pid) == 12 and all(c in "0123456789abcdef" for c in pid)):
-            continue
-        p = os.path.join(batch_path, f"{pid}.result.json")
-        if os.path.exists(p):
-            with open(p, encoding="utf-8") as fp:
-                results.append(json.load(fp))
-    _save_results(batch_path, results)
+    ids = [pid for pid in body.get("photo_ids", []) if pipeline.is_id(pid)]
+    pipeline.write_json(os.path.join(batch_path, "order.json"), ids)
 
+    meta = _read_meta(batch_path)
+    try:   # 업로드에 걸린 시간 (브라우저가 잰 값)
+        meta.update(upload_ms=int(body.get("elapsed_ms") or 0),
+                    concurrency=int(body.get("concurrency") or 1))
+    except (TypeError, ValueError):
+        pass
+    meta["finished_upload_at"] = time.time()
+    pipeline.write_json(os.path.join(batch_path, "meta.json"), meta)
+
+    _collect_if_ready(batch_path)
     skipped = body.get("skipped") or []
     if skipped:
         flash(f"지원하지 않는 형식이라 제외했어요: {', '.join(skipped)}")
     return jsonify(redirect=url_for("classify_view", batch_id=batch_id))
+
+
+def _read_meta(batch_path: str) -> dict:
+    try:
+        with open(os.path.join(batch_path, "meta.json"), encoding="utf-8") as fp:
+            return json.load(fp)
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def _batch_status(batch_path: str) -> dict:
+    """{"total", "done", "ids", "results"}: 순서 파일 기준으로 결과 파일이 몇 개 생겼는지"""
+    try:
+        with open(os.path.join(batch_path, "order.json"), encoding="utf-8") as fp:
+            ids = json.load(fp)
+    except (FileNotFoundError, ValueError):
+        return {"total": 0, "done": 0, "ids": [], "results": {}}
+    results = {}
+    for pid in ids:
+        p = pipeline.result_path(batch_path, pid)
+        if os.path.exists(p):
+            with open(p, encoding="utf-8") as fp:
+                results[pid] = json.load(fp)
+    return {"total": len(ids), "done": len(results), "ids": ids, "results": results}
+
+
+def _collect_if_ready(batch_path: str) -> bool:
+    """모든 사진의 결과가 있으면 순서대로 묶어 result.json 저장"""
+    if os.path.exists(os.path.join(batch_path, "result.json")):
+        return True
+    st = _batch_status(batch_path)
+    if not st["total"] or st["done"] < st["total"]:
+        return False
+    _save_results(batch_path, [st["results"][pid] for pid in st["ids"]])
+    meta = _read_meta(batch_path)   # 업로드 시작부터 마지막 사진 분류까지 걸린 시간
+    if meta.get("created_at"):
+        last = max((r.get("done_at") or 0) for r in st["results"].values())
+        meta["elapsed_ms"] = int((max(last, meta.get("finished_upload_at", 0)) - meta["created_at"]) * 1000)
+        pipeline.write_json(os.path.join(batch_path, "meta.json"), meta)
+    return True
+
+
+@app.route("/batch/<batch_id>/run-now", methods=["POST"])
+def run_now(batch_id):
+    """안전장치: 워커가 꺼져 있어 오래 멈춰 있으면, 남은 사진을 웹 서버에서 바로 분류.
+    (워커가 나중에 같은 메시지를 받아도 결과 파일이 있으면 건너뛴다)"""
+    batch_path = _batch_path(batch_id)
+    st = _batch_status(batch_path)
+    jobs = []
+    for pid in st["ids"]:
+        if pid in st["results"]:
+            continue
+        try:
+            with open(pipeline.job_path(batch_path, pid), encoding="utf-8") as fp:
+                job = json.load(fp)
+        except (FileNotFoundError, ValueError):
+            continue
+        jobs.append((pid, job["original_name"], os.path.join(batch_path, os.path.basename(job["file"]))))
+    # 여러 장이면 동시에 4장씩 (gunicorn 120초 제한에 걸리지 않게)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda j: pipeline.classify_saved(batch_path, *j), jobs))
+    _collect_if_ready(batch_path)
+    return jsonify(redirect=url_for("classify_view", batch_id=batch_id))
+
+
+@app.route("/batch/<batch_id>/status")
+def batch_status(batch_id):
+    """처리 중 화면이 2초마다 확인 (SQS)"""
+    batch_path = _batch_path(batch_id)
+    ready = _collect_if_ready(batch_path)
+    st = _batch_status(batch_path)
+    done = [{"thumb": r.get("thumb"), "name": r.get("original_name"),
+             "screenshot": bool(r.get("is_screenshot")), "error": r.get("error")}
+            for pid in st["ids"] if (r := st["results"].get(pid))]
+    return jsonify(total=st["total"], done=st["done"], ready=ready, photos=done)
 
 
 # ---------- 예비 경로: 한 번에 전부 (자바스크립트가 꺼져 있을 때) ----------
@@ -185,8 +276,13 @@ def upload():
 def classify_view(batch_id):
     path = _batch_path(batch_id)
     result_file = os.path.join(path, "result.json")
-    if not os.path.exists(result_file):
-        abort(404)
+    if not _collect_if_ready(path):
+        if not os.path.exists(os.path.join(path, "order.json")):
+            abort(404)
+        st = _batch_status(path)
+        return render_template("processing.html", batch_id=batch_id, total=st["total"],
+                               done=st["done"], waited=time.time() - _read_meta(path).get(
+                                   "finished_upload_at", time.time()))
     with open(result_file, encoding="utf-8") as fp:
         results = json.load(fp)
     screenshots = [r for r in results if r.get("is_screenshot")]
@@ -196,7 +292,14 @@ def classify_view(batch_id):
     # 그룹 바꾸기 목록: 9개 그룹 + 스크린샷
     group_options = [(k, classify.GROUP_INFO[k]) for k in classify.GROUP_ORDER]
     group_options.append(("screenshot", {"name": "스크린샷", "emoji": "📱"}))
-    return render_template("classify.html", batch_id=batch_id, groups=groups,
+    # Rekognition 호출 수 (캐시 효과 확인용)
+    api = {"calls": sum(r.get("api_calls", 0) for r in results),
+           "hits": sum(r.get("cache_hits", 0) for r in results),
+           "seconds": round(sum(r.get("seconds", 0) for r in results), 1)}
+    api.update(_read_meta(path))
+    aws_key_error = any(r.get("error_kind") == "aws_key" for r in results)
+    return render_template("classify.html", batch_id=batch_id, groups=groups, api=api,
+                           aws_key_error=aws_key_error,
                            photo_count=photo_count, screenshots=screenshots,
                            reviews=reviews, group_info=classify.GROUP_INFO,
                            group_options=group_options, all_results=results,
@@ -296,7 +399,8 @@ def vault_list():
     if only_old:
         photos = [p for p in photos if p["remain"]["old"]]
     return render_template("vault.html", folder=folder, folder_name=vault.FOLDER_NAME[folder],
-                           photos=photos, only_old=only_old, period=db.hold_period_label())
+                           photos=photos, groups=vault.group_photos(photos),
+                           only_old=only_old, period=db.hold_period_label())
 
 
 @app.route("/photo/<int:photo_id>")
@@ -308,14 +412,20 @@ def photo_view(photo_id):
     if p is None:
         abort(404)
     return render_template("photo.html", p=p, folder_name=vault.FOLDER_NAME[p["folder"]],
-                           period=db.hold_period_label())
+                           period=db.hold_period_label(), group_options=vault.group_options())
 
 
 @app.route("/photo/<int:photo_id>/<action>", methods=["POST"])
 def photo_action(photo_id, action):
-    """보류함 버튼: delete(삭제), extend(기간 연장), keep(평생 보관함으로)"""
+    """보류함 버튼: delete(삭제), extend(기간 연장), keep(평생 보관함으로) + group(그룹 바꾸기)"""
     if (r := _need_vault()):
         return r
+    if action == "group":
+        p = vault.change_group(photo_id, request.form.get("group", ""))
+        if p is None:
+            abort(400)
+        flash(f"{p['filename']}을(를) '{p['new_group']}' 그룹으로 옮겼어요.")
+        return redirect(f"/photo/{photo_id}")
     do = {"delete": vault.delete, "extend": vault.extend, "keep": vault.move_to_keep}.get(action)
     if do is None:
         abort(404)

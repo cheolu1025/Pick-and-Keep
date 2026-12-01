@@ -18,7 +18,8 @@
         {% for m in messages %}<p class="flash">{{ m }}</p>{% endfor %}
       {% endwith %}
 
-      <form class="upload" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data" id="upload-form">
+      <form class="upload" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data" id="upload-form"
+            data-concurrency="{{ concurrency }}" data-sqs="{{ '1' if use_sqs else '' }}">
         <input type="file" id="photos" name="photos" multiple
                accept=".jpg,.jpeg,.png,.heic,.heif,image/jpeg,image/png,image/heic">
         <div class="actions" id="actions">
@@ -98,7 +99,8 @@
     bar.dataset.stage = pct < 33 ? 'red' : pct < 66 ? 'orange' : 'green';
     track.setAttribute('aria-valuenow', pct);
     pctEl.textContent = pct + '%';
-    text.textContent = done < total ? `분류 중 ${done} / ${total}장` : `${total}장 분류 완료!`;
+    const verb = form.dataset.sqs ? '올리는 중' : '분류 중';
+    text.textContent = done < total ? `${verb} ${done} / ${total}장` : (form.dataset.sqs ? `${total}장 올리기 완료!` : `${total}장 분류 완료!`);
     fileEl.textContent = name ? `지금: ${name}` : '';
   }
 
@@ -121,25 +123,41 @@
 
     try {
       const { batch_id } = await (await fetch('/batch', { method: 'POST' })).json();
-      const photoIds = [];
+      // 병렬 업로드: 한 번에 CONCURRENCY장씩 동시에 보낸다 (서버는 요청을 동시에 처리)
+      // 결과 순서는 고른 순서 그대로 유지 (photoIds[i] = i번째 사진)
+      const CONCURRENCY = Math.max(1, Number(form.dataset.concurrency) || 1);
+      const photoIds = new Array(ok.length).fill(null);
+      const working = new Set();
+      let next = 0, done = 0;
+      const started = performance.now();
 
-      for (let i = 0; i < ok.length; i++) {
-        setProgress(i, ok.length, ok[i].name);
-        const data = new FormData();
-        data.append('photo', ok[i]);
-        const res = await fetch(`/batch/${batch_id}/photo`, { method: 'POST', body: data });
-        if (res.ok) {
-          photoIds.push((await res.json()).photo_id);
-        } else {
-          skipped.push(ok[i].name);     // 이 사진만 건너뛰고 계속
+      async function worker() {
+        while (next < ok.length) {
+          const i = next++;
+          working.add(ok[i].name);
+          setProgress(done, ok.length, [...working].join(', '));
+          const data = new FormData();
+          data.append('photo', ok[i]);
+          try {
+            const res = await fetch(`/batch/${batch_id}/photo`, { method: 'POST', body: data });
+            if (res.ok) photoIds[i] = (await res.json()).photo_id;
+            else skipped.push(ok[i].name);   // 이 사진만 건너뛰고 계속
+          } finally {
+            working.delete(ok[i].name);
+            done++;
+            setProgress(done, ok.length, [...working].join(', '));
+          }
         }
       }
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, ok.length) }, worker));
+      const elapsed = Math.round(performance.now() - started);
       setProgress(ok.length, ok.length, '');
 
       const fin = await fetch(`/batch/${batch_id}/finish`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ photo_ids: photoIds, skipped }),
+        body: JSON.stringify({ photo_ids: photoIds.filter(Boolean), skipped,
+                               elapsed_ms: elapsed, concurrency: CONCURRENCY }),
       });
       window.location = (await fin.json()).redirect;
     } catch (err) {
