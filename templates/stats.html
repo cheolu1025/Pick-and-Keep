@@ -1,17 +1,64 @@
 {% extends "base.html" %}
 {% block title %}확보 용량 · Pick & Keep{% endblock %}
 {% block content %}
-<h1 class="page-title">확보 용량</h1>
-<p class="page-sub">보관함에 안전하게 올려 둔 사진은 폰에서 지워도 돼요.</p>
+{% macro mb(b) %}{{ '%.1f' | format((b or 0) / 1024 / 1024) }}{% endmacro %}
+<section class="st">
+  <div class="st-top">
+    <div class="st-title">
+      <p class="st-eyebrow">보관 현황</p>
+      <h1>확보 용량</h1>
+      <p>보관함에 올린 사진은 폰에서 지워도 돼요.</p>
+    </div>
+    <div class="st-total">
+      <b>{{ mb(s.total_size) }}</b><small>MB</small>
+      <p>확보 가능한 사진 <em>{{ s.keep + s.hold }}장</em></p>
+    </div>
+    <div class="st-ratio" aria-label="용량 비율">
+      <div class="st-legend">
+        <span><i class="k"></i>평생 보관함 <b>{{ s.keep_pct }}%</b></span>
+        <span><i class="h"></i>보류함 <b>{{ s.hold_pct }}%</b></span>
+      </div>
+      <div class="st-bar"><span style="width: {{ s.keep_pct }}%"></span></div>
+    </div>
+  </div>
 
-<div class="stats-hero">
-  <b>{{ '%.1f' | format(s.total_size / 1024 / 1024) }}<small>MB</small></b>
-  <span>폰에서 비울 수 있는 용량</span>
-</div>
+  <div class="st-cells">
+    <a class="st-cell" href="/keep">
+      <b>{{ '%02d' | format(s.keep) }}</b>
+      <span class="st-name">평생 보관함</span><span class="st-sub">{{ mb(s.keep_size) }} MB</span>
+      <span class="st-go">사진 보기 →</span>
+    </a>
+    <a class="st-cell is-hold" href="/hold">
+      <b>{{ '%02d' | format(s.hold) }}</b>
+      <span class="st-name">보류함</span><span class="st-sub">{{ mb(s.hold_size) }} MB</span>
+      <span class="st-go">사진 보기 →</span>
+    </a>
+    <a class="st-cell" href="/hold?old=1">
+      <b>{{ '%02d' | format(s.old) }}</b>
+      <span class="st-name">오래 안 본 사진</span><span class="st-sub">{{ s.period }} 동안 안 봄</span>
+      <span class="st-go">사진 보기 →</span>
+    </a>
+  </div>
 
-<div class="saved-grid">
-  <a class="saved-box" href="/keep"><b>{{ s.keep }}</b><span>평생 보관함 · {{ '%.1f' | format(s.keep_size / 1024 / 1024) }}MB</span></a>
-  <a class="saved-box g-hold" href="/hold"><b>{{ s.hold }}</b><span>보류함 · {{ '%.1f' | format(s.hold_size / 1024 / 1024) }}MB</span></a>
-  <a class="saved-box" href="/hold?old=1"><b>{{ s.old }}</b><span>{{ s.period }} 동안 안 본 사진</span></a>
-</div>
+  <div class="st-clean">
+    <div class="st-clean-head">
+      <h2>정리할 사진</h2>
+      <p>보류함에서 가장 오래 안 본 사진이에요. 눌러서 남길지 지울지 정해 보세요.</p>
+      <a href="/hold">전체 보기 →</a>
+    </div>
+    {% if s.cleanup %}
+    <div class="st-grid">
+      {% for p in s.cleanup %}
+      <a class="st-photo" href="/photo/{{ p.id }}">
+        <img src="{{ p.url }}" alt="{{ p.filename }}" loading="lazy">
+        <span class="st-fname" title="{{ p.filename }}">{{ p.filename }}</span>
+        <span class="st-fsize">{{ mb(p.size) }} MB{% if p.remain and p.remain.text %} · {{ p.remain.text }}{% endif %}</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="st-empty">보류함이 비어 있어요. 정리할 사진이 없어요.</p>
+    {% endif %}
+  </div>
+</section>
 {% endblock %}

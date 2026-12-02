@@ -160,9 +160,24 @@ def old_hold_banner() -> str | None:
     return f"보류함에 {db.hold_period_label()} 동안 안 본 사진이 {len(old)}장 있어요" if old else None
 
 
+def cleanup_candidates(hold: list[dict], n: int = 6) -> list[dict]:
+    """정리할 사진: 보류함에서 가장 오래 안 본 순서로 n장 (목록용이라 mark_viewed=False)"""
+    picks = sorted(hold, key=lambda p: p.get("last_viewed") or "")[:n]
+    for p in picks:
+        p["url"] = aws_utils.get_photo_url(p["s3_key"], mark_viewed=False)
+        p["remain"] = _remaining(p)
+    return picks
+
+
 def stats() -> dict:
     keep, hold = db.get_photos("keep"), db.get_photos("hold")
+    keep_size = sum(p["size"] or 0 for p in keep)
+    hold_size = sum(p["size"] or 0 for p in hold)
+    total = keep_size + hold_size
     return {
+        "keep_pct": round(keep_size / total * 100) if total else 0,
+        "hold_pct": 100 - round(keep_size / total * 100) if total else 0,
+        "cleanup": cleanup_candidates(hold),
         "keep": len(keep), "hold": len(hold),
         "keep_size": sum(p["size"] or 0 for p in keep),
         "hold_size": sum(p["size"] or 0 for p in hold),
