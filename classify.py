@@ -116,7 +116,8 @@ PERSON_EVIDENCE = {"Face": 85, "Head": 85, "Selfie": 85, "Portrait": 85, "People
 PERSON_FACE_LABELS = {"Face": 85, "Selfie": 85, "Portrait": 85}
 PERSON_MIN_AREA = 0.20
 PERSON_FACE_MIN_AREA = 0.10
-PERSON_FOOD_MAX_AREA = 0.30   # 음식이 확실하면, 사람이 이보다 작을 때는 음식 그룹
+PERSON_FOOD_MAX_AREA = 0.30
+PEOPLE_MIN_CONF = 90          # 장소가 뚜렷하지 않은 단체 사진   # 음식이 확실하면, 사람이 이보다 작을 때는 음식 그룹
 
 FOOD_GROUP = {"key": "food", "name": "음식", "emoji": "🍽",
               "labels": ["Fried Chicken", "Pizza", "Burger", "Noodle", "Pasta", "Sushi",
@@ -141,7 +142,9 @@ SCENE_GROUPS = [
                 "Cityscape", "Building", "Street", "Road", "Architecture", "Downtown",
                 "Neighborhood", "Town", "Metropolis", "Urban", "City"]},
     {"key": "indoor", "name": "실내·장소", "emoji": "🏠",
-     "labels": ["Cafe", "Restaurant", "Theater", "Shop", "Living Room", "Bedroom",
+     "labels": ["Cafe", "Restaurant", "Theater", "Shop", "Store", "Supermarket", "Market",
+                "Mall", "Bakery", "Terminal", "Train Station", "Subway", "Airport",
+                "Living Room", "Bedroom",
                 "Kitchen", "Dining Room", "Cafeteria", "Room", "Furniture", "Home Decor",
                 "Interior Design", "Indoors"]},
 ]
@@ -154,12 +157,12 @@ OBJECT_GROUP = {"key": "object", "name": "물건", "emoji": "🧸",
                            "Handbag", "Bag", "Backpack", "Wallet", "Jewelry", "Necklace", "Ring",
                            "Wristwatch", "Watch", "Glasses", "Hat", "Cap",
                            "T-Shirt", "Shirt", "Coat", "Jacket", "Dress", "Shoe", "Sneaker",
-                           "Electronics", "Mobile Phone", "Phone", "Laptop", "Computer",
-                           "Monitor", "Screen", "Camera", "Headphones", "Keyboard",
+                           "Mobile Phone", "Phone", "Camera", "Headphones", "Keyboard",
                            "Book", "Pen", "Credit Card", "Cookware", "Cooking Pan", "Cup",
                            "Mug", "Painting", "Art", "Poster", "Document", "Receipt"]}
 OBJECT_MIN_CONF = 90
 OBJECT_MIN_AREA = 0.03   # 크기 정보가 있는데 3%도 안 되면 배경 소품 (탁자 위 작은 컵 등)
+# (TV·모니터·노트북 화면을 찍은 사진은 '물건'이 아니라 화면 속 내용이 주인공이라 물건 목록에서 뺌)
 # 사람이 보이는 사진에서 옷·가방 라벨은 '입고 든 것'이라 물건으로 보지 않는다
 WORN_LABELS = {"T-Shirt", "Shirt", "Coat", "Jacket", "Dress", "Shoe", "Sneaker", "Hat", "Cap",
                "Handbag", "Bag", "Backpack", "Glasses", "Wristwatch", "Watch", "Jewelry",
@@ -258,7 +261,7 @@ def pick_group(labels: list[dict]) -> tuple[str, str | None]:
 
     # 7) 여러 사람이 작게 찍혔지만 뚜렷한 장소가 없으면 사람 (운동하는 친구들 등)
     if best_scene < 90:
-        b = _best(["People"], labels, 95)
+        b = _best(["People"], labels, PEOPLE_MIN_CONF)
         if b:
             return "person", b["name"]
 
@@ -330,6 +333,9 @@ def _classify(original_name: str, path: str) -> dict:
 
     if score > SURE_PHOTO:
         hints = review_hints(len(lines), result["labels"], path)
+        # 폰 카메라는 PNG로 찍지 않는다: 카메라 정보 없는 PNG는 캡처·저장한 이미지일 가능성이 큼
+        if info.get("format") == "PNG" and not info.get("has_camera_exif"):
+            hints.insert(0, "카메라 정보 없는 PNG")
         if hints:
             result["review"] = True        # 화면에서 '확인 필요' 칸에 보여줌
             result["review_reasons"] = hints
