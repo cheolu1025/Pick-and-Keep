@@ -108,8 +108,15 @@ GENERIC_ANIMAL_LABELS = ["Animal", "Pet", "Mammal", "Livestock", "Wildlife"]
 PERSON_GROUP = {"key": "person", "name": "사람", "emoji": "👤",
                 "labels": ["Selfie", "Portrait", "People", "Person", "Face", "Head", "Baby",
                            "Child", "Man", "Woman", "Boy", "Girl", "Adult"]}
-# 사람 그룹이 되려면 이 중 하나가 있어야 한다 (얼굴이 보이거나 여러 명)
+# 사람 그룹: 사람이 '주인공'일 때만 (공연 관객, 강의실 뒷모습, 운동장처럼 작게 많이 찍힌 건 제외)
+#  - 가장 큰 사람이 사진의 20% 이상이면 사람
+#  - 얼굴·셀카·인물 사진 라벨이 있으면 10% 이상이어도 사람
+#  - 크기 정보가 없으면(mock 등) 예전처럼 얼굴·여러 명 라벨로 판단
 PERSON_EVIDENCE = {"Face": 85, "Head": 85, "Selfie": 85, "Portrait": 85, "People": 95}
+PERSON_FACE_LABELS = {"Face": 85, "Selfie": 85, "Portrait": 85}
+PERSON_MIN_AREA = 0.20
+PERSON_FACE_MIN_AREA = 0.10
+PERSON_FOOD_MAX_AREA = 0.30   # 음식이 확실하면, 사람이 이보다 작을 때는 음식 그룹
 
 FOOD_GROUP = {"key": "food", "name": "음식", "emoji": "🍽",
               "labels": ["Fried Chicken", "Pizza", "Burger", "Noodle", "Pasta", "Sushi",
@@ -140,10 +147,28 @@ SCENE_GROUPS = [
 ]
 SCENE_MIN_CONF = 80
 
+# 물건: 피규어, 옷, 화장품, 전자기기처럼 '이 물건'을 찍은 사진
+OBJECT_GROUP = {"key": "object", "name": "물건", "emoji": "🧸",
+                "labels": ["Figurine", "Toy", "Doll", "Teddy Bear", "Plush", "Lego",
+                           "Cosmetics", "Perfume", "Lipstick", "Bottle",
+                           "Handbag", "Bag", "Backpack", "Wallet", "Jewelry", "Necklace", "Ring",
+                           "Wristwatch", "Watch", "Glasses", "Hat", "Cap",
+                           "T-Shirt", "Shirt", "Coat", "Jacket", "Dress", "Shoe", "Sneaker",
+                           "Electronics", "Mobile Phone", "Phone", "Laptop", "Computer",
+                           "Monitor", "Screen", "Camera", "Headphones", "Keyboard",
+                           "Book", "Pen", "Credit Card", "Cookware", "Cooking Pan", "Cup",
+                           "Mug", "Painting", "Art", "Poster", "Document", "Receipt"]}
+OBJECT_MIN_CONF = 90
+OBJECT_MIN_AREA = 0.03   # 크기 정보가 있는데 3%도 안 되면 배경 소품 (탁자 위 작은 컵 등)
+# 사람이 보이는 사진에서 옷·가방 라벨은 '입고 든 것'이라 물건으로 보지 않는다
+WORN_LABELS = {"T-Shirt", "Shirt", "Coat", "Jacket", "Dress", "Shoe", "Sneaker", "Hat", "Cap",
+               "Handbag", "Bag", "Backpack", "Glasses", "Wristwatch", "Watch", "Jewelry",
+               "Necklace", "Ring"}
+
 ETC_GROUP = {"key": "etc", "name": "기타", "emoji": "📁"}
 
 # 화면에 보여줄 순서
-_ALL_GROUPS = ANIMAL_GROUPS + [PERSON_GROUP, FOOD_GROUP] + SCENE_GROUPS + [ETC_GROUP]
+_ALL_GROUPS = ANIMAL_GROUPS + [PERSON_GROUP, FOOD_GROUP, OBJECT_GROUP] + SCENE_GROUPS + [ETC_GROUP]
 GROUP_ORDER = [g["key"] for g in _ALL_GROUPS]
 GROUP_INFO = {g["key"]: {"name": g["name"], "emoji": g["emoji"]} for g in _ALL_GROUPS}
 
@@ -176,13 +201,30 @@ def pick_group(labels: list[dict]) -> tuple[str, str | None]:
         _, _, key, name = max(candidates)
         return key, name
 
-    # 2) 사람: 얼굴이 보이거나 여러 명일 때만
-    has_evidence = any(l["name"] in PERSON_EVIDENCE and l["confidence"] >= PERSON_EVIDENCE[l["name"]]
-                       for l in labels)
-    if has_evidence:
-        b = _best(PERSON_GROUP["labels"], labels, SUBJECT_MIN_CONF)
-        if b:
-            return "person", b["name"]
+    # 2) 사람: 사람이 사진의 주인공일 때만
+    person_areas = [l["area"] for l in labels
+                    if l["name"] == "Person" and l.get("area") is not None]
+    if person_areas:
+        biggest = max(person_areas)
+        has_face = any(l["name"] in PERSON_FACE_LABELS and
+                       l["confidence"] >= PERSON_FACE_LABELS[l["name"]] for l in labels)
+        if biggest >= PERSON_MIN_AREA or (has_face and biggest >= PERSON_FACE_MIN_AREA):
+            b = _best(PERSON_GROUP["labels"], labels, SUBJECT_MIN_CONF)
+            food = _best(FOOD_GROUP["labels"], labels, FOOD_MIN_CONF)
+            # 음식이 확실하고 사람이 아주 크지는 않으면 '음식 사진'으로 본다 (커피 든 손, 케이크 앞 아이)
+            if food and biggest < PERSON_FOOD_MAX_AREA:
+                return "food", food["name"]
+            if b:
+                return "person", b["name"]
+    else:   # 크기 정보가 없을 때(mock 등): 얼굴이 보이거나 여러 명일 때
+        has_evidence = any(l["name"] in PERSON_EVIDENCE and
+                           l["confidence"] >= PERSON_EVIDENCE[l["name"]] for l in labels)
+        if has_evidence:
+            b = _best(PERSON_GROUP["labels"], labels, SUBJECT_MIN_CONF)
+            if b:
+                return "person", b["name"]
+    someone = any(l["name"] in ("Person", "People") and l["confidence"] >= SUBJECT_MIN_CONF
+                  for l in labels)
 
     # 3) 음식·음료
     b = _best(FOOD_GROUP["labels"], labels, FOOD_MIN_CONF)
@@ -211,6 +253,22 @@ def pick_group(labels: list[dict]) -> tuple[str, str | None]:
         b = _best(g["labels"], labels, SCENE_MIN_CONF)
         if b:
             scenes.append((b["confidence"], -order, g["key"], b["name"]))
+
+    best_scene = max(scenes)[0] if scenes else 0
+
+    # 7) 여러 사람이 작게 찍혔지만 뚜렷한 장소가 없으면 사람 (운동하는 친구들 등)
+    if best_scene < 90:
+        b = _best(["People"], labels, 95)
+        if b:
+            return "person", b["name"]
+
+    # 8) 물건: 뚜렷한 장소가 없을 때만 (사람이 있으면 옷·가방은 '입고 든 것'이라 빼고 본다)
+    names = [n for n in OBJECT_GROUP["labels"] if not (someone and n in WORN_LABELS)]
+    big_enough = [l for l in labels if l.get("area") is None or l["area"] >= OBJECT_MIN_AREA]
+    obj = _best(names, big_enough, OBJECT_MIN_CONF)
+    if obj and best_scene < 90:
+        return "object", obj["name"]
+
     if scenes:
         _, _, key, name = max(scenes)
         return key, name
