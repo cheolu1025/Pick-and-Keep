@@ -392,3 +392,8 @@ a.saved-box:hover b { text-decoration: underline; text-underline-offset: 6px; }
   .st-clean-head p { order: 3; flex-basis: 100%; }
   .st-fsize { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* 그룹을 옮겼을 때 잠깐 뜨는 안내 (화면은 움직이지 않음) */
+.toast { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%);
+  margin: 0; padding: 8px 16px; background: var(--ink); color: var(--panel); font-size: .84rem;
+  border-radius: 4px; white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis; }

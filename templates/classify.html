@@ -156,6 +156,7 @@
     <span><b id="n-skip">0</b>안 함</span>
     <span class="save-size" id="save-size"></span>
   </div>
+  <p class="toast" id="toast" role="status" aria-live="polite" hidden></p>
   <p class="save-warn" id="save-warn" hidden></p>
   <p class="save-note" id="save-note" hidden></p>
   <button type="button" id="save-btn">저장하기</button>
@@ -176,6 +177,16 @@
     card.querySelectorAll('.dest button').forEach(b => b.classList.toggle('on', b.dataset.dest === dest));
   }
 
+  // ---- 잠깐 뜨는 안내 ----
+  let toastTimer;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 2200);
+  }
+
   // ---- 그룹 바꾸기: 카드를 다른 칸으로 옮김 ----
   function moveTo(card, key) {
     card.dataset.group = key;
@@ -189,9 +200,8 @@
     card.querySelector('.changed-mark').hidden = !changed;
     card.classList.toggle('is-changed', changed);
     section(key).querySelector('.grid').appendChild(card);
-    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    card.classList.add('just-moved');
-    setTimeout(() => card.classList.remove('just-moved'), 1200);
+    // 화면은 그대로 두고, 어디로 옮겼는지만 잠깐 알려준다
+    showToast(`'${infoOf(key).name}' 그룹으로 옮겼어요`);
     refresh();
   }
 
