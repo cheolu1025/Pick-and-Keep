@@ -9,6 +9,7 @@ import os
 import re
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 import boto3
 from botocore.config import Config
@@ -53,6 +54,26 @@ def _make_s3_key(folder: str, filename: str) -> str:
     return f"{folder}/{now:%Y}/{now:%m}/{name}{ext}"
 
 
+def thumb_key_for(s3_key: str) -> str:
+    """Where the list thumbnail of a photo lives: 'thumbs/YYYY/MM/<name>.jpg'.
+
+    Built from the part of the key after keep/ or hold/, so it stays the same
+    when the photo moves between folders. thumbs/ is outside keep/, so the
+    lifecycle rule never moves thumbnails to Glacier IR: list pages stay fast
+    and cost no retrieval fee.
+    """
+    _, _, rest = s3_key.partition("/")
+    return f"thumbs/{os.path.splitext(rest)[0]}.jpg"
+
+
+def _download_name(filename: str, s3_key: str) -> str:
+    """File name for the browser's save dialog: the original name, but with the
+    extension of what is really stored (a HEIC upload is stored as JPG)."""
+    stem, _ = os.path.splitext(os.path.basename(filename or ""))
+    stem = re.sub(r'[\x00-\x1f\x7f"\\/]+', "_", stem).strip() or "photo"
+    return stem + os.path.splitext(s3_key)[1].lower()
+
+
 # ---------- interface (agreed with B) ----------
 
 def upload_photo(file_path: str, folder: str) -> str:
@@ -84,9 +105,59 @@ def get_photo_url(s3_key: str, expires: int = 3600, *,
     return url
 
 
+def upload_thumbnail(thumb_path: str, s3_key: str) -> str:
+    """Upload the small list image of an already uploaded photo; return its key.
+
+    thumb_path: the JPEG made by image_utils.make_thumbnail().
+    s3_key: what upload_photo() returned for the same photo.
+    Pass the result to db.save_photo_record(..., thumb_key=...).
+    """
+    key = thumb_key_for(s3_key)
+    _s3().upload_file(thumb_path, _bucket(), key, ExtraArgs={"ContentType": "image/jpeg"})
+    return key
+
+
+def get_thumb_url(photo: dict, expires: int = 3600) -> str:
+    """Temporary URL for list pages: the thumbnail, or the photo itself for
+    photos saved before thumbnails existed. Never counts as viewing.
+
+    photo is a dict from db.get_photos() / db.get_photo().
+    """
+    return get_photo_url(photo.get("thumb_key") or photo["s3_key"], expires,
+                         mark_viewed=False)
+
+
+def get_download_url(s3_key: str, filename: str, expires: int = 300, *,
+                     mark_viewed: bool = True) -> str:
+    """Temporary URL that makes the browser save the photo as a file.
+
+    filename is the original name from the DB (Korean is fine). The link is
+    short-lived (5 minutes) because it is used right after the button click.
+    Downloading counts as viewing, like opening the photo.
+    """
+    name = _download_name(filename, s3_key)
+    ascii_name = name.encode("ascii", "replace").decode().replace("?", "_")
+    disposition = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
+    url = _s3().generate_presigned_url(
+        "get_object",
+        Params={"Bucket": _bucket(), "Key": s3_key,
+                "ResponseContentDisposition": disposition},
+        ExpiresIn=expires,
+    )
+    if mark_viewed:
+        db.update_last_viewed(s3_key)
+    return url
+
+
 def delete_photo(s3_key: str) -> None:
-    """Delete the S3 object. Call db.delete_photo_record() as well."""
-    _s3().delete_object(Bucket=_bucket(), Key=s3_key)
+    """Delete the S3 object and its thumbnail. Call db.delete_photo_record() as well.
+
+    The thumbnail key is worked out from s3_key, so this also cleans up when the
+    DB record was never written. Deleting a key that does not exist is not an error.
+    """
+    bucket = _bucket()
+    _s3().delete_object(Bucket=bucket, Key=s3_key)
+    _s3().delete_object(Bucket=bucket, Key=thumb_key_for(s3_key))
 
 
 def move_photo(s3_key: str, to_folder: str) -> str:
