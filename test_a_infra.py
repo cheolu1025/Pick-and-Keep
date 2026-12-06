@@ -1,4 +1,4 @@
-"""Smoke test for A's code (db.py, aws_utils.py).
+"""Smoke test for A's code (db.py, aws_utils.py, backup_db.py).
 
 Usage (project root, venv active):
     python3 test_a_infra.py            # DB + S3 (Learner Lab must be running)
@@ -11,6 +11,7 @@ S3 test objects are deleted at the end even if a step fails.
 import os
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 
 TEST_DB = "test_a_infra.db"
@@ -19,6 +20,8 @@ os.environ["DB_PATH"] = TEST_DB
 os.environ["HOLD_DAYS"] = "60"
 os.environ["HOLD_DEMO_MINUTES"] = ""
 os.environ["KEEP_DEMO_MINUTES"] = ""
+for _name in ("STORAGE_LIMIT_MB", "DAILY_UPLOAD_LIMIT", "MAX_USERS", "BACKUP_KEEP_DAYS"):
+    os.environ[_name] = ""  # empty = built-in default, whatever the local .env says
 
 import db  # noqa: E402
 
@@ -178,6 +181,168 @@ def test_hold_alert() -> None:
     ok("init_db adds new columns to an old DB file")
 
 
+def test_users() -> tuple[int, int]:
+    os.environ["MAX_USERS"] = "2"
+    assert db.count_users() == 0 and db.signup_problem("Cheolu_1", "password-1234") is None
+    u1 = db.create_user("  Cheolu_1 ", "password-1234")
+    assert u1 == db.DEFAULT_USER_ID  # first account owns the photos saved before login
+    for name, password, reason in (("ab", "password-1234", "username"),        # too short
+                                   ("한글이름", "password-1234", "username"),   # letters/digits/_ only
+                                   ("valid_name", "short", "password"),
+                                   ("CHEOLU_1", "password-1234", "taken")):    # case ignored
+        assert db.signup_problem(name, password) == reason
+        assert db.create_user(name, password) is None
+    assert db.count_users() == 1
+    with db._connect() as conn:
+        stored = conn.execute("SELECT password_hash FROM users WHERE id = ?", (u1,)).fetchone()[0]
+    assert "password-1234" not in stored and stored.startswith(("scrypt:", "pbkdf2:"))
+    ok("create_user / signup_problem (rules, taken name -> None, password stored only as a hash)")
+
+    user = db.check_login("cheolu_1", "password-1234")
+    assert user == db.get_user(u1) and user["username"] == "Cheolu_1"
+    assert set(user) == {"id", "username", "created_at"}  # the hash never leaves db.py
+    assert db.check_login("cheolu_1", "wrong-password") is None
+    assert db.check_login("nobody", "password-1234") is None and db.get_user(999) is None
+    ok("check_login / get_user (wrong password and unknown user both give None)")
+
+    u2 = db.create_user("friend", "password-5678")
+    assert u2 != u1 and db.count_users() == 2
+    assert db.signup_problem("third_user", "password-9999") == "full"
+    assert db.create_user("third_user", "password-9999") is None and db.count_users() == 2
+    os.environ["MAX_USERS"] = ""
+    assert db.signup_problem("third_user", "password-9999") is None and db.max_users() == 50
+    ok("MAX_USERS closes sign-up (reason 'full', default 50)")
+    return u1, u2
+
+
+def test_owners(u1: int, u2: int) -> None:
+    # test_db left two keep photos saved without user_id -> they belong to user 1
+    a = db.save_photo_record("mine.jpg", "keep/2026/12/own_a.jpg", "keep", [], 700,
+                             file_hash="same-hash", user_id=u1,
+                             thumb_key="thumbs/2026/12/own_a.jpg")
+    b = db.save_photo_record("yours.jpg", "hold/2026/12/own_b.jpg", "hold", [], 900,
+                             file_hash="same-hash", user_id=u2)  # same photo, other user: allowed
+    try:
+        db.save_photo_record("again.jpg", "keep/2026/12/own_c.jpg", "keep", [], 1,
+                             file_hash="same-hash", user_id=u1)
+        raise AssertionError("the same user saved the same photo twice")
+    except db.sqlite3.IntegrityError:
+        pass
+    assert db.is_duplicate("same-hash", u1)["id"] == a and db.is_duplicate("same-hash", u2)["id"] == b
+    assert db.is_duplicate("same-hash", 999) is None
+    ok("duplicate check is per user (two users can keep the same photo)")
+
+    assert len(db.get_photos("keep", u1)) == 3 and db.get_photos("hold", u1) == []
+    assert db.get_photos("keep", u2) == [] and [p["id"] for p in db.get_photos("hold", u2)] == [b]
+    assert len(db.get_photos("keep")) == 3  # no user_id = everyone, as before
+    assert db.get_saved_size(u1) == 1500 and db.get_saved_size(u2) == 900 and db.get_saved_size() == 2400
+    assert db.get_photo(a, u1)["thumb_key"] == "thumbs/2026/12/own_a.jpg"
+    assert db.get_photo(a, u2) is None and db.get_photo(b, u1) is None  # not yours = not found
+    assert db.get_photo(b)["user_id"] == u2 and db.get_photo(b)["thumb_key"] is None
+    _set_last_viewed("hold/2026/12/own_b.jpg", "2026-01-01T00:00:00+00:00")
+    assert len(db.get_old_hold_photos(user_id=u2)) == 1 and db.get_old_hold_photos(user_id=u1) == []
+    ok("get_photos / get_saved_size / get_photo / get_old_hold_photos only show the user's own")
+
+    os.environ["STORAGE_LIMIT_MB"] = "0.001"  # 1048 bytes
+    usage = db.get_usage(u1)
+    assert (usage["keep_count"], usage["hold_count"], usage["keep"], usage["hold"]) == (3, 0, 1500, 0)
+    assert (usage["total"], usage["limit"], usage["left"], usage["over"]) == (1500, 1048, 0, True)
+    assert usage["keep_cold"] == 0  # nothing is 90 days old yet
+    other = db.get_usage(u2)
+    assert (other["total"], other["left"], other["over"]) == (900, 148, False)  # hold counts too
+    os.environ["KEEP_DEMO_MINUTES"] = "3"
+    with db._connect() as conn:  # an old upload alone does not make a photo cold ...
+        conn.execute("UPDATE photos SET uploaded_at = ? WHERE id = ?", (db._hold_cutoff(0.01), a))
+    assert db.get_usage(u1)["keep_cold"] == 0
+    with db._connect() as conn:  # ... what counts is when it entered keep
+        conn.execute("UPDATE photos SET kept_at = ? WHERE id = ?", (db._hold_cutoff(0.01), a))
+    assert db.get_usage(u1)["keep_cold"] == 700  # in keep longer than keep_period() -> Glacier IR
+    os.environ["KEEP_DEMO_MINUTES"] = ""
+    os.environ["STORAGE_LIMIT_MB"] = ""
+    assert db.get_usage(u1)["limit"] == 1024 ** 3 and db.get_usage(u1)["keep_cold"] == 0
+    ok("get_usage (keep + hold against STORAGE_LIMIT_MB, over, keep_cold from kept_at, default 1 GB)")
+
+    assert db.get_photo(a)["kept_at"] and db.get_photo(b)["kept_at"] is None  # hold: not counting yet
+    db.update_photo_location("hold/2026/12/own_b.jpg", "keep/2026/12/own_b.jpg", "keep")
+    moved = db.get_photo(b)
+    assert moved["kept_at"] >= moved["uploaded_at"]  # the 90 days start at the move
+    db.update_photo_location("keep/2026/12/own_b.jpg", "hold/2026/12/own_b.jpg", "hold")
+    assert db.get_photo(b)["kept_at"] is None
+    ok("kept_at (set when a photo is saved or moved to keep, cleared when it goes back to hold)")
+
+    assert db.count_uploads_today(u1) == 0 and db.get_uploaded_size(u1) == 0
+    assert db.record_upload(u1, 1000, "h1") and db.record_upload(u1, 2000, "h2")
+    assert db.record_upload(u1, 1000, "h1") is False  # same photo again: not counted twice
+    assert db.record_upload(u2, 1000, "h1")
+    assert db.record_upload(u2, 500) and db.record_upload(u2, 500)  # no hash: every call counts
+    assert db.get_uploaded_size(u1) == 3000 and db.get_uploaded_size(u2) == 2000
+    assert db.get_uploaded_size() == 5000
+    assert db.count_uploads_today(u1) == 2 and db.count_uploads_today(u2) == 3
+    with db._connect() as conn:  # h1 was uploaded two days ago -> not today, still in the total
+        conn.execute("UPDATE upload_log SET uploaded_at = ? WHERE user_id = ? AND file_hash = 'h1'",
+                     (db._hold_cutoff(2), u1))
+    assert db.count_uploads_today(u1) == 1 and db.get_uploaded_size(u1) == 3000
+    assert db.daily_upload_limit() == 200
+    ok("record_upload / get_uploaded_size / count_uploads_today (KST day, no double count)")
+
+    db.delete_photo_record("keep/2026/12/own_a.jpg")
+    db.delete_photo_record("hold/2026/12/own_b.jpg")
+
+
+def test_upgrade_and_backup() -> None:
+    import sqlite3
+    from datetime import datetime, timezone
+
+    import backup_db
+
+    # a DB file from before the login feature: no user_id, one hash for the whole table
+    old_db = "test_a_infra_v2.db"
+    os.environ["DB_PATH"] = old_db
+    try:
+        conn = sqlite3.connect(old_db)
+        conn.execute("CREATE TABLE photos (id INTEGER PRIMARY KEY AUTOINCREMENT, filename TEXT NOT NULL,"
+                     " s3_key TEXT NOT NULL UNIQUE, folder TEXT NOT NULL, labels TEXT, size INTEGER NOT NULL,"
+                     " uploaded_at TEXT NOT NULL, last_viewed TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'done',"
+                     " file_hash TEXT, notified_at TEXT, category TEXT)")
+        conn.execute("CREATE UNIQUE INDEX idx_photos_file_hash ON photos (file_hash)")
+        conn.execute("INSERT INTO photos (filename, s3_key, folder, size, uploaded_at, last_viewed, file_hash)"
+                     " VALUES ('old.jpg', 'keep/2026/11/old.jpg', 'keep', 123, '2026-11-24T00:00:00+00:00',"
+                     " '2026-11-24T00:00:00+00:00', 'old-hash')")
+        conn.commit()
+        conn.close()
+        db.init_db()
+        db.init_db()
+        old = db.get_photos("keep", db.DEFAULT_USER_ID)
+        assert len(old) == 1 and old[0]["filename"] == "old.jpg" and old[0]["thumb_key"] is None
+        assert old[0]["kept_at"] == old[0]["uploaded_at"]  # old keep photos: counted from upload
+        with db._connect() as c:
+            indexes = {r["name"] for r in c.execute("PRAGMA index_list(photos)")}
+        assert "idx_photos_user_hash" in indexes and "idx_photos_file_hash" not in indexes
+        db.save_photo_record("old.jpg", "keep/2026/12/other.jpg", "keep", [], 123,
+                             file_hash="old-hash", user_id=2)  # another user may now save it
+        assert db.count_users() == 0  # users / upload_log tables were created
+        assert db.get_uploaded_size() == 0
+    finally:
+        os.environ["DB_PATH"] = TEST_DB
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(old_db + suffix):
+                os.remove(old_db + suffix)
+    ok("init_db upgrades a pre-login DB (old photos -> user 1, kept_at, per-user duplicate index)")
+
+    night_utc = datetime(2026, 12, 4, 16, 0, tzinfo=timezone.utc)  # = Dec 5, 01:00 KST
+    assert backup_db.backup_key(night_utc) == "backups/photos_2026-12-05.db"
+    assert backup_db.keep_days() == 7
+    with tempfile.TemporaryDirectory() as tmp:
+        copy_path = os.path.join(tmp, "copy.db")
+        backup_db.make_copy(copy_path)
+        conn = sqlite3.connect(copy_path)
+        users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        photos = conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+        conn.close()
+    assert users == db.count_users() == 2 and photos == len(db.get_photos("keep")) + len(db.get_photos("hold"))
+    ok("backup_db.make_copy (a complete copy while the DB is in use), KST file name")
+
+
 def test_aws() -> None:
     import ssl
 
@@ -208,16 +373,43 @@ def test_aws() -> None:
             assert key.startswith("hold/") and key.endswith("_red_test.jpg") and exists(key)
             ok(f"upload_photo -> {key}")
 
-            db.save_photo_record("red_test 사진.jpg", key, "hold", [], len(original))
+            # python.org macOS builds ship without CA certs; reuse botocore's bundle
+            ctx = ssl.create_default_context(cafile=get_cert_path(True))
+
+            def fetch(url: str) -> tuple[bytes, str]:
+                with urllib.request.urlopen(url, timeout=10, context=ctx) as resp:
+                    return resp.read(), resp.headers.get("Content-Disposition", "")
+
+            thumb_path = os.path.join(tmp, "red_test_thumb.jpg")
+            Image.new("RGB", (16, 16), (255, 0, 0)).save(thumb_path, "JPEG")
+            with open(thumb_path, "rb") as f:
+                thumb = f.read()
+            thumb_key = aws_utils.upload_thumbnail(thumb_path, key)
+            created_keys.append(thumb_key)
+            assert thumb_key == aws_utils.thumb_key_for(key) and thumb_key.startswith("thumbs/")
+            assert thumb_key.endswith("_red_test.jpg") and exists(thumb_key)
+
+            db.save_photo_record("red_test 사진.jpg", key, "hold", [], len(original),
+                                 thumb_key=thumb_key)
             with db._connect() as conn:
                 conn.execute("UPDATE photos SET last_viewed = '2026-01-01T00:00:00+00:00' WHERE s3_key = ?", (key,))
             aws_utils.get_photo_url(key, expires=300, mark_viewed=False)  # list page
             assert db.get_photos("hold")[0]["last_viewed"] == "2026-01-01T00:00:00+00:00"
             ok("get_photo_url(mark_viewed=False) keeps last_viewed")
 
+            photo = db.get_photos("hold")[0]
+            assert fetch(aws_utils.get_thumb_url(photo))[0] == thumb
+            assert fetch(aws_utils.get_thumb_url({"s3_key": key, "thumb_key": None}))[0] == original
+            assert db.get_photos("hold")[0]["last_viewed"] == "2026-01-01T00:00:00+00:00"
+            ok(f"upload_thumbnail -> {thumb_key}, get_thumb_url (old photos fall back, not a view)")
+
+            body, disposition = fetch(aws_utils.get_download_url(key, "빨간 사진.HEIC", mark_viewed=False))
+            assert body == original and disposition.startswith("attachment;")
+            assert "filename*=UTF-8''" + urllib.parse.quote("빨간 사진.jpg") in disposition
+            assert db.get_photos("hold")[0]["last_viewed"] == "2026-01-01T00:00:00+00:00"
+            ok("get_download_url (saved as a file, Korean name, real extension .jpg)")
+
             url = aws_utils.get_photo_url(key, expires=300)  # opening one photo
-            # python.org macOS builds ship without CA certs; reuse botocore's bundle
-            ctx = ssl.create_default_context(cafile=get_cert_path(True))
             with urllib.request.urlopen(url, timeout=10, context=ctx) as resp:
                 assert resp.read() == original
             assert db.get_photos("hold")[0]["last_viewed"] > "2026-01-01T00:00:00+00:00"
@@ -227,7 +419,8 @@ def test_aws() -> None:
             created_keys.append(new_key)
             assert new_key.startswith("keep/") and exists(new_key) and not exists(key)
             assert any(p["s3_key"] == new_key for p in db.get_photos("keep"))
-            ok(f"move_photo hold -> keep ({new_key})")
+            assert aws_utils.thumb_key_for(new_key) == thumb_key and exists(thumb_key)
+            ok(f"move_photo hold -> keep ({new_key}), thumbnail stays where it is")
 
             import archive_keep
             from datetime import timedelta
@@ -245,8 +438,34 @@ def test_aws() -> None:
 
             aws_utils.delete_photo(new_key)
             db.delete_photo_record(new_key)
-            assert not exists(new_key)
-            ok("delete_photo + delete_photo_record")
+            assert not exists(new_key) and not exists(thumb_key)
+            ok("delete_photo (photo + thumbnail) + delete_photo_record")
+
+            import sqlite3
+            import time
+
+            import backup_db
+            test_prefix = "backups_test/"  # never touches the real backups/
+            stale_key = test_prefix + "photos_2000-01-01.db"
+            created_keys.append(stale_key)
+            s3.put_object(Bucket=bucket, Key=stale_key, Body=b"old backup")
+            time.sleep(2)  # S3 times have 1 s resolution; the real backup must be newer
+            backup_key = backup_db.upload_backup(prefix=test_prefix)
+            created_keys.append(backup_key)
+            assert [b["key"] for b in backup_db.list_backups(test_prefix)] == [backup_key, stale_key]
+            assert backup_db.delete_old_backups(timedelta(days=7), prefix=test_prefix) == []
+            assert backup_db.delete_old_backups(timedelta(seconds=-5), prefix=test_prefix) == [stale_key]
+            assert exists(backup_key) and not exists(stale_key)  # the newest is always kept
+            restored = backup_db.download_backup(backup_key, os.path.join(tmp, "restored.db"))
+            conn = sqlite3.connect(restored)
+            assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == db.count_users()
+            conn.close()
+            try:
+                backup_db.download_backup(backup_key, restored)
+                raise AssertionError("download overwrote an existing file")
+            except FileExistsError:
+                pass
+            ok(f"backup_db: upload -> {backup_key}, old ones deleted, download restores the DB")
         finally:
             for k in created_keys:
                 s3.delete_object(Bucket=bucket, Key=k)  # no-op if already deleted
@@ -258,6 +477,9 @@ def main() -> None:
     try:
         test_db()
         test_hold_alert()
+        u1, u2 = test_users()
+        test_owners(u1, u2)
+        test_upgrade_and_backup()
         if db_only:
             print("\nDB tests passed (S3 skipped: --db-only)")
         else:

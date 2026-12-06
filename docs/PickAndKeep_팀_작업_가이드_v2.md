@@ -1,11 +1,11 @@
-# Pick & Keep 팀 작업 가이드 (v2.4, 12/01 업데이트)
+# Pick & Keep 팀 작업 가이드 (v2.5, 12/04 업데이트)
 
 > 박철우(A: 인프라·저장 담당), 유채민(B: AI·분류·화면 담당)이 각자 무엇을 하고, 무엇을 함께 맞춰야 하는지 정리한 문서입니다.
 > 저장소에 `docs/` 폴더를 만들어 이 파일을 넣어두고 같이 보면 좋습니다.
 
 ---
 
-## 0-1. 🆕 v2.1~v2.4 변경 사항 (11/22~12/01)
+## 0-1. 🆕 v2.1~v2.5 변경 사항 (11/22~12/04)
 
 | 구분 | 내용 | 영향 |
 |---|---|---|
@@ -22,6 +22,10 @@
 | 🆕 v2.3 라이프사이클 + 시연 모드 | `keep/` 90일 → Glacier IR 라이프사이클 규칙. 라이프사이클은 일 단위라 시연용으로 `KEEP_DEMO_MINUTES=3`이면 `archive_keep.py`(cron 1분)가 3분 지난 `keep/` 사진을 바로 Glacier IR로 전환. S3 key 그대로 | 없음 (B 코드 변경 없음, 전환된 사진도 `get_photo_url`로 바로 열림) |
 | 🆕 v2.3 웹 배포 | EC2에 nginx(80) → gunicorn(`--timeout 120`) → Flask, systemd 자동 실행. 사이트 입구에 비밀번호(팀 공용 계정, A가 따로 전달). 설정 파일은 `deploy/` | B: 서버에서는 `app.run()`(맨 아래 `if __name__`)이 실행되지 않음. 코드 반영은 A가 `git pull` + 재시작 |
 | 🆕 v2.4 SQS 서버 반영 (12/01) | A 계정에 큐 `pick-and-keep-classify`(표준, 기본 설정) 생성. 서버 `.env`에 `USE_SQS=true`, `SQS_QUEUE_URL`, `WORKER_THREADS=4`. 워커는 systemd 서비스 `pickandkeep-worker`(`deploy/pickandkeep-worker.service`). `cleanup_tmp.py`는 cron으로 매일 **한국 시간 04:00**(서버 UTC 19:00) | 없음. 서버 로그: `journalctl -u pickandkeep-worker`. 되돌리기: `USE_SQS=false` + 웹 재시작 (A가 처리) |
+| 🆕 v2.5 로그인 (12/04, 12/06 B 사양 반영) | `users` 표, `create_user`, `check_login`, `get_user`, `count_users`, `signup_problem` 추가. `photos.user_id` 열(예전 사진은 1번 계정). 기존 함수에 **선택 인자 `user_id`** 추가: `save_photo_record`, `get_photos`, `get_photo`, `get_saved_size`, `get_old_hold_photos`, `is_duplicate`. 안 넘기면 예전처럼 동작. 중복 방지는 "사람마다 하나"로 변경. S3 key 규칙은 그대로 | B: 가입·로그인 화면, 세션에 `user_id`, A 함수를 부를 때 `user_id=` 넘기기. 사진 주인 확인은 `get_photo(id, user_id)`가 `None`인지로 |
+| 🆕 v2.5 한도·업로드 기록 (12/04, 12/06 B 사양 반영) | `get_usage(user_id)`(`keep`·`hold`·`keep_cold`와 한도), `record_upload`·`get_uploaded_size`(올린 사진 누적), `count_uploads_today`(오늘 올린 장수, 한국 시간). `photos.kept_at` 열(평생 보관함에 들어간 시각, 90일 기준). `.env` `STORAGE_LIMIT_MB`, `DAILY_UPLOAD_LIMIT`, `MAX_USERS`, `PRICE_BUNDLE_GB`, `PRICE_PER_BUNDLE_KRW` | B: 한도·요금 화면, 올릴 때 `record_upload` 호출과 `count_uploads_today` 확인. 요금 계산은 B |
+| 🆕 v2.5 썸네일·내려받기 (12/04) | `upload_thumbnail(thumb_path, s3_key)`, `get_thumb_url(photo)`, `get_download_url(s3_key, filename)` 추가. `photos.thumb_key` 열. 썸네일은 `thumbs/`에 저장되어 Glacier IR로 넘어가지 않음. `delete_photo`가 썸네일도 같이 삭제 | B: 저장 때 썸네일 올리고 `thumb_key=` 넘기기, 목록은 `get_thumb_url(p)`, 크게 보기에 내려받기 버튼 |
+| 🆕 v2.5 DB 백업 (12/04) | `backup_db.py`: DB 파일을 S3 `backups/`에 날짜별로 복사(서버 cron 1시간마다), 7일 지난 백업 삭제, `--list`·`--download`로 복구 | 없음 |
 | 🆕 v2.3 라벨 형식 | `labels` 항목에 `area`(사진에서 물체가 차지하는 비율)도 포함 가능. JSON으로 그대로 저장되므로 A 쪽 변경 없음 | 없음 |
 
 > 변경 기록과 이유는 `docs/PickAndKeep_기능정리_발표노트.md` 2장(결정 기록)에도 남긴다.
@@ -117,7 +121,8 @@ SQS_QUEUE_URL=
 - [x] 프로젝트 기본 구조 push (빈 파일, `requirements.txt`, `.env.example`, `.gitignore`)
 - [x] 🆕 Learner Lab에서 SQS 사용 가능 확인 (큐 생성, 메시지 보내기·받기·삭제)
 - [x] 🆕 SQS 비동기 처리 도입 합의 (11/17)
-- [ ] 이하 1단계부터 진행
+- [x] 필수·핵심·추가 기능 구현과 서버 반영 (12/01까지, PR #1~#12)
+- [ ] 🆕 로그인, 한도·요금, 썸네일·내려받기, DB 백업 (12/04 A 함수 완료, B 화면 연결과 서버 반영 남음)
 
 ---
 
@@ -127,7 +132,7 @@ SQS_QUEUE_URL=
 |---|---|---|
 | 담당 범위 | AWS 리소스, 서버, 사진 저장과 기록 | 사용자가 올리고, 고르고, 보는 흐름 전체 |
 | AWS | EC2, S3, 라이프사이클, SNS, IAM | Rekognition (Labels + Text), 🆕 SQS |
-| 담당 파일 | `aws_utils.py`, `db.py`, `check_hold.py`, `deploy/` | `rekognition_utils.py`, `classify.py`, `image_utils.py`, `app.py`(라우트), `templates/`, `static/`, 🆕 `worker.py` |
+| 담당 파일 | `aws_utils.py`, `db.py`, `check_hold.py`, `archive_keep.py`, `backup_db.py`, `deploy/` | `rekognition_utils.py`, `classify.py`, `image_utils.py`, `app.py`(라우트), `templates/`, `static/`, 🆕 `worker.py` |
 | 브랜치 | `feature/a-infra` | `feature/b-ui` |
 | 발표 | EC2, S3, IAM, SNS | Rekognition, 분류, 사용자 화면, 🆕 성능·비용 개선 |
 
@@ -221,6 +226,86 @@ def detect_text(image_bytes: bytes) -> list[str]:
 def analyze_images_parallel(images: list[bytes], max_workers: int = 5) -> list[list[dict]]:
     """여러 장을 병렬로 analyze_image 호출. 결과 순서는 입력 순서와 같음"""
 ```
+
+#### 🆕 로그인·한도·썸네일·내려받기 (v2.5, 12/04 구현 완료)
+기존 함수의 `user_id`는 모두 선택 인자다. 안 넘기면 예전처럼 동작하므로 B는 화면을 하나씩 바꿔 가면 된다. **로그인 화면이 붙은 뒤에는 모든 호출에 `user_id`를 넘긴다.**
+
+```python
+# ===== A 담당: db.py — 로그인 =====
+def create_user(username: str, password: str) -> int | None:
+    """계정을 만들고 사용자 id 반환. 이미 있는 아이디면 None (규칙에 안 맞거나 가입자 수가
+    찼을 때도 None). 비밀번호는 해시로만 저장"""
+
+def signup_problem(username: str, password: str) -> str | None:
+    """가입이 안 되는 이유, 문제없으면 None. "full"(가입자 수 상한) | "username"(영문·숫자·_
+    3~20자 아님) | "password"(8자 미만) | "taken"(이미 있는 아이디, 대소문자 무시)"""
+
+def check_login(username: str, password: str) -> dict | None:
+    """맞으면 {"id", "username", "created_at"}, 틀리면 None (없는 아이디도 None)"""
+
+def get_user(user_id: int) -> dict | None:
+    """사용자 정보 또는 None (세션에 남은 id가 아직 있는 계정인지 확인)"""
+def count_users() -> int:
+def max_users() -> int:
+    """.env MAX_USERS (기본 50)"""
+
+# ===== 기존 함수에 추가된 선택 인자 =====
+def save_photo_record(filename, s3_key, folder, labels, size, file_hash=None, category=None,
+                      *, user_id: int | None = None, thumb_key: str | None = None) -> int:
+    """user_id=주인(안 넘기면 1번 계정). 같은 사람이 같은 해시를 또 저장하면 IntegrityError"""
+def get_photos(folder: str, user_id: int | None = None) -> list[dict]:
+def get_photo(photo_id: int, user_id: int | None = None) -> dict | None:
+    """user_id를 넘기면 남의 사진은 None → 크게 보기·그룹 변경·이동·삭제 전 주인 확인"""
+def get_saved_size(user_id: int | None = None) -> int:
+def get_old_hold_photos(days: float | None = None, user_id: int | None = None) -> list[dict]:
+def is_duplicate(file_hash: str, user_id: int | None = None) -> dict | None:
+
+# ===== A 담당: db.py — 한도와 업로드 기록 =====
+def get_usage(user_id: int | None = None) -> dict:
+    """{"keep", "hold",   # 바이트
+        "keep_cold",      # keep 중 평생 보관함에 들어간 지(kept_at) 90일이 지난 부분 = Glacier IR
+        "keep_count", "hold_count", "total", "limit", "left", "over"}
+    한도는 평생 보관함 + 보류함 합계 (.env STORAGE_LIMIT_MB, 기본 1024)"""
+
+def record_upload(user_id: int, size: int, file_hash: str | None = None) -> bool:
+    """분류하려고 올린 사진 한 장 기록 (저장 여부와 무관). file_hash를 넘기면 같은 사진은 한 번만 셈"""
+
+def get_uploaded_size(user_id: int | None = None) -> int:
+    """지금까지 올린 총 바이트 = "전부 백업했다면"의 크기"""
+
+def count_uploads_today(user_id: int | None = None) -> int:
+    """오늘 올린 장수. 날짜는 한국 시간 자정에 바뀜 (.env DAILY_UPLOAD_LIMIT 기본 200과 비교)"""
+
+def storage_limit() -> int:        # 바이트
+def daily_upload_limit() -> int:
+
+# ===== A 담당: aws_utils.py — 썸네일과 내려받기 =====
+def upload_thumbnail(thumb_path: str, s3_key: str) -> str:
+    """make_thumbnail()이 만든 JPEG를 올리고 썸네일 key 반환 → save_photo_record(thumb_key=...)"""
+
+def get_thumb_url(photo: dict, expires: int = 3600) -> str:
+    """목록용 주소. 썸네일이 없는 예전 사진은 원본 주소. 열람으로 치지 않음"""
+
+def get_download_url(s3_key: str, filename: str, expires: int = 300, *,
+                     mark_viewed: bool = True) -> str:
+    """누르면 원래 파일 이름으로 저장되는 주소 (5분). 내려받기는 열람으로 침"""
+```
+
+저장 순서 예시 (B의 `storage.py`):
+```python
+if db.is_duplicate(r["hash"], user_id):
+    ...
+s3_key = aws_utils.upload_photo(r["path"], folder)
+thumb_key = aws_utils.upload_thumbnail(thumb_path, s3_key)      # thumb_path: 배치 폴더의 썸네일 파일
+db.save_photo_record(r["original_name"], s3_key, folder, r.get("labels", []), r["size"],
+                     file_hash=r["hash"], category=r.get("final_group"),
+                     user_id=user_id, thumb_key=thumb_key)
+# 실패해서 되돌릴 때는 aws_utils.delete_photo(s3_key) 하나로 원본과 썸네일이 같이 지워진다
+```
+
+- 보류함 알림 메일은 지금처럼 구독한 주소 하나로만 간다(전체 사용자 대상). 화면 배너만 `get_old_hold_photos(user_id=...)`로 사람별
+- 예전 사진(1번 계정 소유)은 **처음 가입하는 계정**의 보관함에 보인다. 서버에서는 A가 먼저 가입한다
+- `kept_at`은 평생 보관함에 바로 저장하면 그 시각, 보류함에서 옮기면 옮긴 시각(`move_photo`가 기록), 보류함에 있는 동안은 NULL. `move_photo`는 복사라서 S3 수명 주기도 옮긴 날부터 90일을 센다. 예전 평생 보관함 사진은 업로드 시각으로 채운다
 
 #### ✅ 보류함 함수 (v2.1 확정, 구현 완료)
 보류함 알림에서 사용자가 고를 수 있는 선택지(삭제 / 60일 연장 / 평생 보관함으로 이동)를 처리하는 함수. A가 만들고 B가 화면에서 호출한다.
@@ -325,6 +410,12 @@ USE_LOCAL_STORAGE=false  # B: true면 S3 대신 tmp/_local_store (화면 테스�
 UPLOAD_CONCURRENCY=3     # B: 브라우저가 동시에 보내는 사진 수
 REKOGNITION_CACHE=true   # B: 같은 사진은 Rekognition 다시 안 부름
 WORKER_THREADS=4         # 🆕 v2.4: 워커가 동시에 분류하는 사진 수 (서버 4)
+STORAGE_LIMIT_MB=1024    # 🆕 v2.5: 사용자별 무료 저장 한도(MB), 평생 보관함 + 보류함 합계. 시연 때는 작게
+DAILY_UPLOAD_LIMIT=200   # 🆕 v2.5: 사용자별 하루 업로드 장수 (한국 시간 기준)
+MAX_USERS=50             # 🆕 v2.5: 전체 가입자 수 상한
+PRICE_BUNDLE_GB=50       # 🆕 v2.5: 요금 묶음 크기(GB). 화면(B)에서 읽음
+PRICE_PER_BUNDLE_KRW=1000  # 🆕 v2.5: 묶음당 월 요금(원). 화면(B)에서 읽음
+BACKUP_KEEP_DAYS=        # 🆕 v2.5: DB 백업 보관 일수. 비우면 7 (A 서버만)
 ```
 - `.env`를 바꾸면 Flask를 재시작해야 반영됨 (서버에서는 A가 처리)
 
