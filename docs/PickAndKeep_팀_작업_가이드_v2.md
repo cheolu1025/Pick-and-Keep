@@ -26,6 +26,7 @@
 | 🆕 v2.5 한도·업로드 기록 (12/04, 12/06 B 사양 반영) | `get_usage(user_id)`(`keep`·`hold`·`keep_cold`와 한도), `record_upload`·`get_uploaded_size`(올린 사진 누적), `count_uploads_today`(오늘 올린 장수, 한국 시간). `photos.kept_at` 열(평생 보관함에 들어간 시각, 90일 기준). `.env` `STORAGE_LIMIT_MB`, `DAILY_UPLOAD_LIMIT`, `MAX_USERS`, `PRICE_BUNDLE_GB`, `PRICE_PER_BUNDLE_KRW` | B: 한도·요금 화면, 올릴 때 `record_upload` 호출과 `count_uploads_today` 확인. 요금 계산은 B |
 | 🆕 v2.5 썸네일·내려받기 (12/04) | `upload_thumbnail(thumb_path, s3_key)`, `get_thumb_url(photo)`, `get_download_url(s3_key, filename)` 추가. `photos.thumb_key` 열. 썸네일은 `thumbs/`에 저장되어 Glacier IR로 넘어가지 않음. `delete_photo`가 썸네일도 같이 삭제 | B: 저장 때 썸네일 올리고 `thumb_key=` 넘기기, 목록은 `get_thumb_url(p)`, 크게 보기에 내려받기 버튼 |
 | 🆕 v2.5 DB 백업 (12/04) | `backup_db.py`: DB 파일을 S3 `backups/`에 날짜별로 복사(서버 cron 1시간마다), 7일 지난 백업 삭제, `--list`·`--download`로 복구 | 없음 |
+| 🆕 v2.6 로그인 화면·일괄 이동·내려받기 (12/07, 분담 변경) | A가 화면까지 만듦. `auth.py`(가입·로그인·로그아웃, 모든 화면에 로그인 요구, `auth.current_user_id()`), `photo_actions.py`(`POST /photos/move`, `GET /photo/<id>/download`), `aws_utils.move_photos(photo_ids, to_folder, user_id)`. 화면 파일 `login.html`, `signup.html`, `_account.html`, `_bulk_bar.html`. **보류함으로 옮기면 `last_viewed`가 그 시각으로 바뀜** (보류 기간이 옮긴 날부터 시작) | B: A 함수에 `user_id=auth.current_user_id()` 넘기기, 홈 화면 메뉴에 `{% include "_account.html" %}`. B 파일에 들어간 A 줄: `app.py` 4줄, `base.html` 1줄, `vault.html` 2줄, `photo.html` 1줄 |
 | 🆕 v2.3 라벨 형식 | `labels` 항목에 `area`(사진에서 물체가 차지하는 비율)도 포함 가능. JSON으로 그대로 저장되므로 A 쪽 변경 없음 | 없음 |
 
 > 변경 기록과 이유는 `docs/PickAndKeep_기능정리_발표노트.md` 2장(결정 기록)에도 남긴다.
@@ -278,6 +279,19 @@ def count_uploads_today(user_id: int | None = None) -> int:
 
 def storage_limit() -> int:        # 바이트
 def daily_upload_limit() -> int:
+
+# ===== A 담당: auth.py — 로그인 화면 (v2.6) =====
+def init_app(app) -> None:
+    """app.py에서 한 번 부름. /signup, /login, /logout 추가 + 모든 화면에 로그인 요구
+    (페이지는 /login?next=...로 보내고, 스크립트 요청은 401 {"error": "login_required"})"""
+
+def current_user_id() -> int | None:
+    """로그인한 사람의 id → A 함수의 user_id로 넘김. 화면 파일에서는 current_user"""
+
+# ===== A 담당: aws_utils.py — 여러 장 이동 (v2.6) =====
+def move_photos(photo_ids: list[int], to_folder: str, user_id: int | None = None) -> dict:
+    """{"moved": [id], "skipped": [id], "failed": [id]}. skipped = 없는 사진, 남의 사진, 이미 그 폴더.
+    한 장이 실패해도 나머지는 옮김. 보류함으로 옮기면 last_viewed가 지금으로 바뀜"""
 
 # ===== A 담당: aws_utils.py — 썸네일과 내려받기 =====
 def upload_thumbnail(thumb_path: str, s3_key: str) -> str:

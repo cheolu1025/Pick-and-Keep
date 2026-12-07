@@ -23,9 +23,11 @@ load_dotenv()  # .env를 먼저 읽어야 아래 모듈들이 설정값을 가�
 from flask import (Flask, abort, flash, jsonify, redirect, render_template,
                    request, send_from_directory, session, url_for)
 
+import auth            # A: 로그인 화면
 import classify
 import db
 import image_utils
+import photo_actions   # A: 일괄 이동, 내려받기
 import pipeline
 import sqs_utils
 import storage
@@ -34,6 +36,8 @@ import vault
 app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-only-change-me")
 app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024  # 요청 하나당 최대 200MB
+auth.init_app(app)                        # A: 가입·로그인·로그아웃, 로그인 안 하면 로그인 화면으로
+app.register_blueprint(photo_actions.bp)  # A: 일괄 이동(/photos/move), 내려받기(/photo/<id>/download)
 
 # 브라우저가 한 번에 동시에 보내는 사진 수 (1이면 한 장씩 차례로, 시간 비교용)
 UPLOAD_CONCURRENCY = max(1, int(os.environ.get("UPLOAD_CONCURRENCY", "3")))

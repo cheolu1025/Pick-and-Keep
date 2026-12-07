@@ -1,0 +1,52 @@
+{# 여러 장 골라 한 번에 옮기기 (A 담당, photo_actions.py).
+   vault.html에서 쓰는 법:
+     사진 카드 안:  <input type="checkbox" class="pick" name="ids" value="{{ p.id }}" form="bulk-form" aria-label="{{ p.filename }} 고르기">
+     목록 아래:     {% include "_bulk_bar.html" %}
+   체크박스는 form="bulk-form"으로 아래 폼에 연결된다 (카드 안의 다른 폼과 겹치지 않음).
+   자바스크립트가 꺼져 있어도 체크하고 버튼을 누르면 옮겨진다. #}
+{% set to_folder = 'hold' if folder == 'keep' else 'keep' %}
+{% set to_name = '보류함' if folder == 'keep' else '평생 보관함' %}
+<style>
+  .vault-card { position: relative; }
+  .pick { position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+  .bulk-bar {
+    position: sticky; bottom: 0; z-index: 5; margin-top: 40px; padding: 12px 16px;
+    display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px 16px;
+    background: var(--panel); border-top: 1px solid var(--line); font-size: .9rem;
+  }
+  .bulk-bar .btn { cursor: pointer; }
+  .bulk-bar .btn:disabled { opacity: .4; cursor: default; }
+</style>
+<form id="bulk-form" class="bulk-bar" method="post" action="/photos/move">
+  <input type="hidden" name="to" value="{{ to_folder }}">
+  <input type="hidden" name="back" value="{{ request.full_path }}">
+  <button type="button" class="btn" id="bulk-all">전체 선택</button>
+  <span><b id="bulk-count">0</b>장 선택</span>
+  <button class="btn btn-dark" id="bulk-go">{{ to_name }}으로 옮기기</button>
+</form>
+<script>
+(function () {
+  var picks = Array.prototype.slice.call(document.querySelectorAll('.pick'));
+  var count = document.getElementById('bulk-count');
+  var go = document.getElementById('bulk-go');
+  var all = document.getElementById('bulk-all');
+  function update() {
+    var n = picks.filter(function (c) { return c.checked; }).length;
+    count.textContent = n;
+    go.disabled = n === 0;
+    all.textContent = n === picks.length && n > 0 ? '선택 해제' : '전체 선택';
+  }
+  picks.forEach(function (c) { c.addEventListener('change', update); });
+  all.addEventListener('click', function () {
+    var on = picks.some(function (c) { return !c.checked; });
+    picks.forEach(function (c) { c.checked = on; });
+    update();
+  });
+  document.getElementById('bulk-form').addEventListener('submit', function (e) {
+    var n = picks.filter(function (c) { return c.checked; }).length;
+    if (!confirm(n + '장을 {{ to_name }}으로 옮길까요?')) { e.preventDefault(); return; }
+    go.disabled = true; go.textContent = '옮기는 중…';
+  });
+  update();
+})();
+</script>

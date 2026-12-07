@@ -532,13 +532,20 @@ def update_photo_location(old_s3_key: str, new_s3_key: str, new_folder: str) -> 
 
     kept_at becomes now when the photo enters keep (the S3 copy is a new object,
     so its 90 days start again) and NULL when it goes back to hold.
+    A photo that enters hold gets last_viewed = now: its hold period starts at
+    the move, so a photo kept for a year is not reported as "old" right away.
     """
     _check_folder(new_folder)
+    now = _now()
     with _connect() as conn:
-        cur = conn.execute(
-            "UPDATE photos SET s3_key = ?, folder = ?, kept_at = ? WHERE s3_key = ?",
-            (new_s3_key, new_folder, _now() if new_folder == "keep" else None, old_s3_key),
-        )
+        if new_folder == "keep":
+            cur = conn.execute(
+                "UPDATE photos SET s3_key = ?, folder = 'keep', kept_at = ? WHERE s3_key = ?",
+                (new_s3_key, now, old_s3_key))
+        else:
+            cur = conn.execute(
+                "UPDATE photos SET s3_key = ?, folder = 'hold', kept_at = NULL, last_viewed = ?"
+                " WHERE s3_key = ?", (new_s3_key, now, old_s3_key))
         if cur.rowcount == 0:
             raise LookupError(f"no photo record for s3_key {old_s3_key!r}")
 

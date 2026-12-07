@@ -1,0 +1,8 @@
+{# 로그인한 사람 이름 + 로그아웃 버튼 (A 담당, auth.py).
+   메뉴 안에 {% include "_account.html" %} 한 줄을 넣으면 나온다. 로그인 안 했으면 아무것도 안 나옴 #}
+{% if current_user %}
+<form method="post" action="{{ url_for('auth.logout') }}" style="display:inline-flex; gap:8px; align-items:center; margin:0">
+  <span style="color:var(--ink)">{{ current_user.username }}</span>
+  <button style="background:none; border:0; padding:0; cursor:pointer; color:var(--muted); text-decoration:underline">로그아웃</button>
+</form>
+{% endif %}

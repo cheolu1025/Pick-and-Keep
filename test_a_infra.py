@@ -441,6 +441,27 @@ def test_aws() -> None:
             assert not exists(new_key) and not exists(thumb_key)
             ok("delete_photo (photo + thumbnail) + delete_photo_record")
 
+            many = {}  # photo id -> hold key; three photos of user 1, one of user 2
+            for owner in (1, 1, 1, 2):
+                k = aws_utils.upload_photo(img_path, "hold")
+                created_keys += [k, "keep/" + k.split("/", 1)[1]]
+                many[db.save_photo_record("many.jpg", k, "hold", [], len(original), user_id=owner)] = k
+            ids = list(many)
+            result = aws_utils.move_photos(ids + [ids[0]], "keep", 1)  # the same id twice
+            assert result == {"moved": ids[:3], "skipped": [ids[3]], "failed": []}
+            for photo_id in ids[:3]:
+                moved = db.get_photo(photo_id, 1)
+                assert moved["folder"] == "keep" and moved["kept_at"]
+                assert exists(moved["s3_key"]) and not exists(many[photo_id])
+            assert db.get_photo(ids[3])["s3_key"] == many[ids[3]] and exists(many[ids[3]])
+            assert aws_utils.move_photos(ids[:3], "hold", 1)["moved"] == ids[:3]
+            assert all(exists(k) for k in many.values())
+            for photo_id in ids:
+                k = db.get_photo(photo_id)["s3_key"]
+                aws_utils.delete_photo(k)
+                db.delete_photo_record(k)
+            ok("move_photos (3 photos at once hold -> keep -> hold, another user's photo skipped)")
+
             import sqlite3
             import time
 

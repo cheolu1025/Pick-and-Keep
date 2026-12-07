@@ -21,6 +21,7 @@
   <div class="grid">
     {% for p in g.photos %}
     <article class="card vault-card{% if p.remain and p.remain.old %} is-old{% endif %}">
+      <input type="checkbox" class="pick" name="ids" value="{{ p.id }}" form="bulk-form" aria-label="{{ p.filename }} 고르기">
       <a href="/photo/{{ p.id }}" class="vault-thumb">
         <img src="{{ p.url }}" alt="{{ p.filename }}" loading="lazy">
       </a>
@@ -41,6 +42,7 @@
   </div>
 </section>
 {% endfor %}
+{% include "_bulk_bar.html" %}
 {% else %}
 <div class="empty">
   <p>{% if only_old %}오래 안 본 사진이 없어요.{% else %}아직 {{ folder_name }}에 사진이 없어요.{% endif %}</p>

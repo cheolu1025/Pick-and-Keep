@@ -25,6 +25,7 @@
   <p class="photo-labels">{% for l in p.labels[:8] %}<span>{{ l.name }} {{ l.confidence|round|int }}%</span>{% endfor %}</p>
   {% endif %}
   <div class="photo-actions">
+    <a class="btn" href="/photo/{{ p.id }}/download">내려받기</a>
     {% if p.folder == 'hold' %}
     <form method="post" action="/photo/{{ p.id }}/keep"><button class="btn btn-dark">평생 보관함으로</button></form>
     {% endif %}
