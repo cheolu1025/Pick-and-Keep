@@ -1,0 +1,14 @@
+{# 로그인·가입 화면이 같이 쓰는 스타일 (A 담당). style.css의 색·글꼴 변수를 그대로 쓴다 #}
+<style>
+  .auth-box { max-width: 360px; margin: 0 auto; }
+  .auth-box label { display: block; margin: 16px 0 6px; font-size: .86rem; color: var(--muted); }
+  .auth-box input {
+    width: 100%; padding: 11px 12px; font: inherit; color: var(--ink);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 5px;
+  }
+  .auth-box input:focus { border-color: var(--ink); outline: none; }
+  .auth-box .hint { margin: 5px 0 0; font-size: .78rem; color: var(--muted); }
+  .auth-box .btn { display: block; width: 100%; margin-top: 24px; cursor: pointer; }
+  .auth-box .error { margin: 0 0 4px; text-align: center; }
+  .auth-other { text-align: center; margin: 22px 0 0; font-size: .88rem; color: var(--muted); }
+</style>

@@ -7,7 +7,9 @@ on EC2 it uses the LabInstanceProfile IAM role.
 import mimetypes
 import os
 import re
+import sys
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -20,6 +22,7 @@ import db
 load_dotenv()
 
 _s3_client = None
+MOVE_WORKERS = 8  # photos moved at the same time by move_photos()
 
 
 # ---------- internal helpers ----------
@@ -183,3 +186,36 @@ def move_photo(s3_key: str, to_folder: str) -> str:
         raise
     _s3().delete_object(Bucket=bucket, Key=s3_key)
     return new_key
+
+
+def move_photos(photo_ids: list[int], to_folder: str, user_id: int | None = None) -> dict:
+    """Move several photos to keep or hold at once.
+
+    Returns {"moved": [ids], "skipped": [ids], "failed": [ids]}.
+    skipped = no such photo, not this user's photo, or already in that folder.
+    One photo failing does not stop the others. Photos are moved a few at a
+    time in parallel, because each move is two S3 calls (copy + delete).
+    """
+    if to_folder not in db.FOLDERS:
+        raise ValueError(f"folder must be one of {db.FOLDERS}, got {to_folder!r}")
+    result = {"moved": [], "skipped": [], "failed": []}
+    to_move = []
+    for photo_id in dict.fromkeys(photo_ids):  # same id twice -> once, order kept
+        photo = db.get_photo(photo_id, user_id)
+        if photo is None or photo["folder"] == to_folder:
+            result["skipped"].append(photo_id)
+        else:
+            to_move.append(photo)
+
+    def move_one(photo: dict) -> bool:
+        try:
+            move_photo(photo["s3_key"], to_folder)
+            return True
+        except Exception as e:  # report and go on with the rest
+            print(f"[aws_utils] move failed for photo {photo['id']}: {e}", file=sys.stderr)
+            return False
+
+    with ThreadPoolExecutor(max_workers=MOVE_WORKERS) as pool:
+        for photo, ok in zip(to_move, pool.map(move_one, to_move)):
+            result["moved" if ok else "failed"].append(photo["id"])
+    return result
