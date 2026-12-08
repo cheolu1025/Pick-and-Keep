@@ -14,8 +14,10 @@
 <body class="{% block body_class %}{% endblock %}">
   <header class="topbar">
     <a class="brand" href="{{ url_for('index') }}">Pick <span>&amp;</span> Keep</a>
-    {% if vault_on %}
+    {# 메뉴는 로그인한 사람에게만 (로그인·가입 화면에서는 눌러도 로그인 화면으로 돌아와서 뺌) #}
+    {% if vault_on and g.user %}
     <nav class="nav">
+      <a href="/" {% if request.path == '/' %}aria-current="page"{% endif %}>홈</a>
       <a href="/keep" {% if request.path == '/keep' %}aria-current="page"{% endif %}>평생 보관함</a>
       <a href="/hold" {% if request.path == '/hold' %}aria-current="page"{% endif %}>보류함</a>
       <a href="/stats" {% if request.path == '/stats' %}aria-current="page"{% endif %}>확보 용량</a>

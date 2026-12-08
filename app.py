@@ -23,6 +23,7 @@ load_dotenv()  # .env를 먼저 읽어야 아래 모듈들이 설정값을 가�
 from flask import (Flask, abort, flash, jsonify, redirect, render_template,
                    request, send_from_directory, session, url_for)
 
+import app_filters
 import auth            # A: 로그인 화면
 import classify
 import db
@@ -34,6 +35,9 @@ import storage
 import vault
 
 app = Flask(__name__)
+
+
+app.add_template_filter(app_filters.size_text, "size")   # 바이트 → "164.7 MB" / "1 GB"
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-only-change-me")
 app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024  # 요청 하나당 최대 200MB
 auth.init_app(app)                        # A: 가입·로그인·로그아웃, 로그인 안 하면 로그인 화면으로
@@ -57,22 +61,75 @@ if storage.mode() == "local" and not storage.problem():
 
 
 def _batch_path(batch_id: str) -> str:
+    """업로드 묶음 폴더. 올린 사람만 열 수 있다 (batch_id를 알아도 남의 묶음은 404)"""
     path = pipeline.batch_dir(batch_id)   # 12자리 hex만 허용 (경로 조작 방지)
     if path is None:
+        abort(404)
+    try:
+        with open(os.path.join(path, "meta.json"), encoding="utf-8") as fp:
+            owner = json.load(fp).get("user_id")
+    except (FileNotFoundError, ValueError):
+        owner = None
+    if owner is None or owner != auth.current_user_id():
         abort(404)
     return path
 
 
+def _new_batch() -> tuple[str, str]:
+    """새 업로드 묶음: 폴더를 만들고 meta.json에 올린 사람을 적는다"""
+    batch_id, batch_path = image_utils.new_batch_dir()
+    pipeline.write_json(os.path.join(batch_path, "meta.json"),
+                        {"created_at": time.time(), "mode": "sqs" if _use_sqs() else "sync",
+                         "user_id": auth.current_user_id()})
+    return batch_id, batch_path
+
+
+def _save_upload(file_storage, batch_path: str) -> dict:
+    """올린 원본을 배치 폴더에 저장하고, 올린 기록을 남긴다 (절약 용량·하루 장수 계산용).
+    기록은 분석 전에 남긴다: 하루 장수 제한이 Rekognition 요금을 막는 용도라서"""
+    saved = image_utils.save_upload(file_storage, batch_path)
+    uid = vault.current_uid()
+    if uid and vault.available():
+        try:
+            db.record_upload(uid, os.path.getsize(saved["path"]),
+                             image_utils.file_hash(saved["path"]))
+        except Exception:   # 기록 실패로 업로드가 막히지 않게
+            app.logger.exception("업로드 기록 실패: %s", saved["original_name"])
+    return saved
+
+
+def _upload_room() -> dict | None:
+    """오늘 더 올릴 수 있는 장수. 보관함을 못 쓰는 설정(로컬 테스트)이면 제한 없음(None)"""
+    if not vault.available():
+        return None
+    try:
+        return vault.upload_room(vault.current_uid())
+    except Exception:
+        app.logger.exception("하루 업로드 장수를 확인하지 못했어요")
+        return None
+
+
+def _plan() -> dict | None:
+    """저장 한도·요금 (고르기 화면의 '저장하면 한도를 넘어요' 안내용). 못 읽으면 None → 안내 없이 저장"""
+    if not vault.available():
+        return None
+    try:
+        return vault.plan(vault.current_uid())
+    except Exception:
+        app.logger.exception("저장 한도를 확인하지 못했어요")
+        return None
+
+
 def _process_one(file_storage, batch_path: str) -> dict:
     """사진 한 장: 저장 → 분류(HEIC 변환, 스크린샷 판별/라벨, 썸네일) → 결과 파일"""
-    saved = image_utils.save_upload(file_storage, batch_path)
+    saved = _save_upload(file_storage, batch_path)
     return pipeline.classify_saved(batch_path, saved["photo_id"], saved["original_name"],
                                    saved["path"])
 
 
 def _queue_one(file_storage, batch_path: str, batch_id: str) -> dict:
     """SQS 방식: 원본만 저장하고 분류는 워커에게 맡긴다. 큐에 못 보내면 바로 분류(안전장치)"""
-    saved = image_utils.save_upload(file_storage, batch_path)
+    saved = _save_upload(file_storage, batch_path)
     job = {"batch_id": batch_id, "photo_id": saved["photo_id"],
            "file": os.path.basename(saved["path"]), "original_name": saved["original_name"]}
     try:
@@ -96,8 +153,12 @@ def _save_results(batch_path: str, results: list) -> None:
 
 @app.route("/")
 def index():
-    return render_template("index.html", film=_film_photos(6), banner=vault.old_hold_banner(),
-                           concurrency=UPLOAD_CONCURRENCY, use_sqs=_use_sqs())
+    home = vault.home_summary()
+    # 평생 보관한 사진이 아직 없으면 그 자리에 기본 사진을 보여준다
+    film = [] if home and home["bundles"] else _film_photos(6)
+    return render_template("index.html", home=home, film=film, banner=vault.old_hold_banner(),
+                           concurrency=UPLOAD_CONCURRENCY, use_sqs=_use_sqs(),
+                           room=_upload_room())
 
 
 SAMPLE_DIR = os.path.join(app.static_folder, "sample")
@@ -118,7 +179,7 @@ def _sample_sets() -> list[list[str]]:
 
 
 def _film_photos(n: int) -> list[dict]:
-    """첫 화면 오른쪽 사진 n장: 항상 기본 사진(static/sample). 사용자 사진은 보관함 화면에서 본다.
+    """기본 사진 n장(static/sample): 평생 보관한 사진이 아직 없을 때 첫 화면 묶음 자리에 보여준다.
     기본 사진 묶음이 여러 개면 첫 화면을 열 때마다 번갈아 보여준다 (session에 순번 저장)"""
     sets = _sample_sets()
     if not sets:
@@ -132,9 +193,7 @@ def _film_photos(n: int) -> list[dict]:
 # ---------- 한 장씩 업로드 (진행률 표시용) ----------
 @app.route("/batch", methods=["POST"])
 def create_batch():
-    batch_id, batch_path = image_utils.new_batch_dir()
-    pipeline.write_json(os.path.join(batch_path, "meta.json"),
-                        {"created_at": time.time(), "mode": "sqs" if _use_sqs() else "sync"})
+    batch_id, _ = _new_batch()
     return jsonify(batch_id=batch_id)
 
 
@@ -146,6 +205,9 @@ def upload_one(batch_id):
         return jsonify(error="사진이 없어요."), 400
     if not image_utils.is_allowed(f.filename):
         return jsonify(error="지원하지 않는 형식", skipped=f.filename), 415
+    room = _upload_room()
+    if room and room["left"] <= 0:
+        return jsonify(error="오늘 올릴 수 있는 장수를 다 썼어요", limited=True), 429
     if _use_sqs():
         result = _queue_one(f, batch_path, batch_id)
     else:
@@ -176,6 +238,10 @@ def finish_batch(batch_id):
     skipped = body.get("skipped") or []
     if skipped:
         flash(f"지원하지 않는 형식이라 제외했어요: {', '.join(skipped)}")
+    limited = int(body.get("limited") or 0) if str(body.get("limited") or 0).isdigit() else 0
+    if limited:
+        flash(f"하루에 {db.daily_upload_limit()}장까지 올릴 수 있어서 {limited}장은 빼고 분류했어요. "
+              "내일 다시 올려 주세요.")
     return jsonify(redirect=url_for("classify_view", batch_id=batch_id))
 
 
@@ -262,17 +328,27 @@ def upload():
         flash("사진을 선택해 주세요.")
         return redirect(url_for("index"))
 
-    batch_id, batch_path = image_utils.new_batch_dir()
-    results, skipped = [], []
+    room = _upload_room()
+    if room and room["left"] <= 0:
+        flash(f"오늘은 더 올릴 수 없어요. 하루에 {room['limit']}장까지 올릴 수 있어요.")
+        return redirect(url_for("index"))
+
+    batch_id, batch_path = _new_batch()
+    results, skipped, limited = [], [], 0
     for f in files:
         if not image_utils.is_allowed(f.filename):
             skipped.append(f.filename)
+            continue
+        if room and len(results) >= room["left"]:
+            limited += 1
             continue
         results.append(_process_one(f, batch_path))
     _save_results(batch_path, results)
 
     if skipped:
         flash(f"지원하지 않는 형식이라 제외했어요: {', '.join(skipped)}")
+    if limited:
+        flash(f"하루에 {room['limit']}장까지 올릴 수 있어서 {limited}장은 빼고 분류했어요.")
     return redirect(url_for("classify_view", batch_id=batch_id))
 
 
@@ -307,7 +383,8 @@ def classify_view(batch_id):
                            photo_count=photo_count, screenshots=screenshots,
                            reviews=reviews, group_info=classify.GROUP_INFO,
                            group_options=group_options, all_results=results,
-                           storage_mode=storage.mode(), storage_problem=storage.problem())
+                           storage_mode=storage.mode(), storage_problem=storage.problem(),
+                           plan=_plan())
 
 
 VALID_DEST = {"keep", "hold", "skip"}
@@ -343,7 +420,7 @@ def save_batch(batch_id):
             summary["skip"] += 1
             continue
         try:
-            out = storage.save_photo(r, dest)
+            out = storage.save_photo(r, dest, auth.current_user_id())
         except Exception:
             app.logger.exception("저장 실패: %s", r["original_name"])
             summary["failed"] += 1
@@ -425,9 +502,12 @@ def photo_action(photo_id, action):
     if (r := _need_vault()):
         return r
     if action == "group":
-        p = vault.change_group(photo_id, request.form.get("group", ""))
-        if p is None:
+        key = request.form.get("group", "")
+        if key not in vault.GROUP_NAME:
             abort(400)
+        p = vault.change_group(photo_id, key)
+        if p is None:          # 없는 사진이거나 남의 사진
+            abort(404)
         flash(f"{p['filename']}을(를) '{p['new_group']}' 그룹으로 옮겼어요.")
         return redirect(f"/photo/{photo_id}")
     do = {"delete": vault.delete, "extend": vault.extend, "keep": vault.move_to_keep}.get(action)

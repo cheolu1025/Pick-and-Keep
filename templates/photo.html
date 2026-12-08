@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ p.filename }} · Pick & Keep{% endblock %}
 {% block content %}
-<p class="back"><a href="/{{ p.folder }}">← {{ folder_name }}</a></p>
+<p class="back"><a href="/{{ p.folder }}#photo-{{ p.id }}">← {{ folder_name }}</a></p>
 <figure class="photo-big">
   <img src="{{ p.url }}" alt="{{ p.filename }}">
 </figure>

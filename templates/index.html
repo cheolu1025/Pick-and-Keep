@@ -1,68 +1,87 @@
 {% extends "base.html" %}
 {% block body_class %}home{% endblock %}
-{% block flashes %}{% endblock %}
+{% macro mb(b) %}{{ '%.1f' | format((b or 0) / 1024 / 1024) }}{% endmacro %}
 {% block content %}
-<section class="hero">
-  <div class="panel">
-    <div class="panel-top"><span>Pick &amp; Keep</span>
-      {% if vault_on %}<nav class="nav"><a href="/keep">평생 보관함</a><a href="/hold">보류함</a><a href="/stats">확보 용량</a></nav>
-      {% else %}<span>평생 보관함 · 보류함</span>{% endif %}</div>
-
-    <div class="panel-center">
-      <h1 class="logo">Pick<i>&amp;</i>Keep</h1>
-      <p class="tagline">찍어 둔 사진은 많아도<br>오래 남길 사진은 몇 장이에요</p>
-
-      {% if banner %}<a class="banner" href="/hold?old=1">{{ banner }}<span>보러 가기</span></a>{% endif %}
-
-      {% with messages = get_flashed_messages() %}
-        {% for m in messages %}<p class="flash">{{ m }}</p>{% endfor %}
-      {% endwith %}
-
-      <form class="upload" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data" id="upload-form"
-            data-concurrency="{{ concurrency }}" data-sqs="{{ '1' if use_sqs else '' }}">
-        <input type="file" id="photos" name="photos" multiple
-               accept=".jpg,.jpeg,.png,.heic,.heif,image/jpeg,image/png,image/heic">
-        <div class="actions" id="actions">
-          <label class="btn btn-dark" for="photos" tabindex="0" id="pick">사진 고르기</label>
-          <noscript><button type="submit" class="btn">분류 시작</button></noscript>
-        </div>
-        <span class="count" id="count"></span>
-        <span class="hint">JPG, PNG, HEIC · 여러 장 한 번에 · 고르면 바로 분류해요</span>
-
-        <!-- 진행률: 분류를 시작하면 버튼 대신 보인다 -->
-        <div class="progress" id="progress" hidden>
-          <div class="progress-head">
-            <strong id="progress-text">분류 준비 중</strong>
-            <span class="progress-pct" id="progress-pct">0%</span>
-          </div>
-          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
-            <div class="progress-bar" id="progress-bar"></div>
-          </div>
-          <p class="progress-file" id="progress-file"></p>
-        </div>
-      </form>
-    </div>
-
-    <div class="panel-bottom"><span>AI가 묶고, 내가 고르는 사진 백업</span><span>2026 클라우드컴퓨팅</span></div>
+<section class="hm-top">
+  <div>
+    <h1 class="hm-title">찍어 둔 사진은 많아도<br>오래 남길 사진은 몇 장이에요</h1>
+    <p class="hm-sub">AI가 비슷한 사진끼리 묶어 주면, 남길 사진만 골라 보관하세요.</p>
   </div>
-
-  {# 오른쪽: 최근 평생 보관한 사진. 아직 없으면 빈 필름 #}
-  {% if film %}
-  <div class="film" aria-label="최근 평생 보관한 사진">
-    {% set slots = film + [none] * (6 - film|length) %}  {# 6칸보다 적으면 빈 필름 칸으로 채움 #}
-    {% for col in [slots[0::2], slots[1::2]] %}
-    <div class="col">{% for p in col %}{% if p %}<img src="{{ p.url }}" alt="{{ p.name }}" loading="lazy">{% else %}<div class="slot" aria-hidden="true"></div>{% endif %}{% endfor %}</div>
-    {% endfor %}
-  </div>
-  {% else %}
-  <div class="film empty">
-    <div class="film-empty">
-      <div class="frames"><span></span><span></span><span></span></div>
-      평생 보관한 사진이<br>여기에 쌓여요
-    </div>
+  {% if home %}{% set pl = home.plan %}
+  <div class="hm-space is-{{ pl.state }}">
+    <span class="hm-space-head"><span>저장 공간</span><a href="/stats">자세히</a></span>
+    <span class="hm-space-top">
+      <span class="hm-space-num">{{ pl.total | size }}<small>/ {{ pl.limit | size }}</small></span>
+      <span class="hm-state">{{ pl.state_text }}</span>
+    </span>
+    <span class="hm-space-bar" aria-hidden="true"><i style="width:{{ '%.1f' | format(pl.keep_pct) }}%"></i><i style="width:{{ '%.1f' | format(pl.hold_pct) }}%"></i></span>
+    <span class="hm-space-legend"><span>평생 보관 {{ pl.keep_count }}장</span><span>보류 {{ pl.hold_count }}장</span>
+      {% if pl.state == 'ok' %}<em>{{ pl.left | size }} 남음</em>{% endif %}</span>
+    {% if pl.message %}<p class="hm-space-msg">{{ pl.message }}</p>{% endif %}
+    {% if pl.state != 'ok' and pl.hold %}<a class="hm-space-act" href="/stats#clean">보류함 정리하기</a>{% endif %}
   </div>
   {% endif %}
 </section>
+
+<form class="hm-drop" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data" id="upload-form"
+      data-concurrency="{{ concurrency }}" data-sqs="{{ '1' if use_sqs else '' }}"
+      {% if room %}data-room-left="{{ room.left }}" data-room-limit="{{ room.limit }}"{% endif %}>
+  <input type="file" id="photos" name="photos" multiple
+         accept=".jpg,.jpeg,.png,.heic,.heif,image/jpeg,image/png,image/heic">
+  <div class="hm-drop-text">
+    <h2><span aria-hidden="true">+</span>사진 올리기</h2>
+    <p>JPG, PNG, HEIC · 여러 장 한 번에 · 고르면 바로 분류해요</p>
+    {% if room and room.left <= [20, room.limit // 10] | max %}
+    <p class="hm-room">{% if room.left %}오늘 {{ room.left }}장 더 올릴 수 있어요 (하루 {{ room.limit }}장){% else %}오늘은 하루 {{ room.limit }}장을 다 올렸어요. 내일 다시 올려 주세요.{% endif %}</p>
+    {% endif %}
+    <span class="count" id="count"></span>
+  </div>
+  <div class="actions" id="actions">
+    <label class="btn btn-dark" for="photos" tabindex="0" id="pick">사진 고르기</label>
+    <noscript><button type="submit" class="btn">분류 시작</button></noscript>
+  </div>
+
+  <!-- 진행률: 분류를 시작하면 버튼 대신 보인다 -->
+  <div class="progress" id="progress" hidden>
+    <div class="progress-head">
+      <strong id="progress-text">분류 준비 중</strong>
+      <span class="progress-pct" id="progress-pct">0%</span>
+    </div>
+    <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
+      <div class="progress-bar" id="progress-bar"></div>
+    </div>
+    <p class="progress-file" id="progress-file"></p>
+  </div>
+</form>
+
+{% if banner %}<a class="hm-banner" href="/hold?old=1">{{ banner }}<span>보러 가기</span></a>{% endif %}
+
+{% if home and home.bundles %}
+<div class="hm-sec">
+  <h2>평생 보관한 사진 묶음<small>{{ home.bundles|length }}개</small></h2>
+  <a href="/keep">보관함 전체 보기</a>
+</div>
+<section class="hm-bundles">
+  {% for b in home.bundles %}
+  <a class="hm-bundle" href="/keep#g-{{ b.key }}">
+    <span class="hm-mosaic{% if b.thumbs|length < 3 %} n{{ b.thumbs|length }}{% endif %}">
+      {% for p in b.thumbs %}<img src="{{ p.url }}" alt="" loading="lazy">{% endfor %}
+      <span class="hm-n">{{ b.count }}장</span>
+    </span>
+    <h3>{{ b.name }}</h3>
+    <span class="hm-meta"><span>평생 보관 {{ b.count }}</span>{% if b.hold %}<b>보류 {{ b.hold }}</b>{% endif %}</span>
+  </a>
+  {% endfor %}
+</section>
+{% elif film %}
+<div class="hm-sec">
+  <h2>평생 보관한 사진 묶음</h2>
+</div>
+<section class="hm-empty">
+  <div class="hm-strip" aria-hidden="true">{% for p in film %}<img src="{{ p.url }}" alt="">{% endfor %}</div>
+  <p>사진을 올려서 평생 보관하면, 여기에 강아지·음식·풍경처럼 묶여서 보여요.</p>
+</section>
+{% endif %}
 
 <script>
 (() => {
@@ -113,8 +132,21 @@
       return;
     }
 
-    const ok = files.filter(f => ALLOWED.some(ext => f.name.toLowerCase().endsWith(ext)));
+    let ok = files.filter(f => ALLOWED.some(ext => f.name.toLowerCase().endsWith(ext)));
     const skipped = files.filter(f => !ok.includes(f)).map(f => f.name);
+
+    // 하루 업로드 장수 제한: 남은 장수까지만 올린다 (서버도 한 번 더 확인)
+    let limited = 0;
+    if (form.dataset.roomLeft !== undefined) {
+      const left = Number(form.dataset.roomLeft);
+      if (left <= 0) {
+        count.textContent = `오늘은 하루 ${form.dataset.roomLimit}장을 다 올렸어요. 내일 다시 올려 주세요.`;
+        count.classList.add('count-warn');
+        input.value = '';
+        return;
+      }
+      if (ok.length > left) { limited = ok.length - left; ok = ok.slice(0, left); }
+    }
 
     btn.hidden = true;
     box.hidden = false;
@@ -141,6 +173,7 @@
           try {
             const res = await fetch(`/batch/${batch_id}/photo`, { method: 'POST', body: data });
             if (res.ok) photoIds[i] = (await res.json()).photo_id;
+            else if (res.status === 429) limited++;   // 그 사이 하루 장수를 다 쓴 경우
             else skipped.push(ok[i].name);   // 이 사진만 건너뛰고 계속
           } finally {
             working.delete(ok[i].name);
@@ -156,7 +189,7 @@
       const fin = await fetch(`/batch/${batch_id}/finish`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ photo_ids: photoIds.filter(Boolean), skipped,
+        body: JSON.stringify({ photo_ids: photoIds.filter(Boolean), skipped, limited,
                                elapsed_ms: elapsed, concurrency: CONCURRENCY }),
       });
       window.location = (await fin.json()).redirect;

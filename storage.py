@@ -8,10 +8,12 @@
 앱 시작 때 경고를 찍고 저장 화면에 오류를 보여준다 (A 요청).
 """
 import json
+import logging
 import os
 import shutil
 from datetime import datetime, timezone
 
+log = logging.getLogger(__name__)
 TMP_DIR = os.environ.get("TMP_DIR", "tmp")
 LOCAL_STORE = os.path.join(TMP_DIR, "_local_store")
 
@@ -30,36 +32,47 @@ def problem() -> str | None:
     return None
 
 
-def save_photo(r: dict, folder: str) -> dict:
-    """사진 한 장 저장. r은 result.json의 한 항목, folder는 "keep" | "hold"
+def save_photo(r: dict, folder: str, user_id: int | None = None) -> dict:
+    """사진 한 장 저장. r은 result.json의 한 항목, folder는 "keep" | "hold", user_id는 올린 사람
     반환: {"status": "saved" | "duplicate", "key": 저장 위치}"""
     if mode() == "aws":
-        return _save_aws(r, folder)
+        return _save_aws(r, folder, user_id)
     return _save_local(r, folder)
 
 
 # ---------- A 함수로 저장 (S3 + DB) ----------
-def _save_aws(r: dict, folder: str) -> dict:
+def _save_aws(r: dict, folder: str, user_id: int | None) -> dict:
     import sqlite3
 
     import aws_utils
     import db
 
-    # 1) 이미 보관함에 있는 사진이면 올리지 않음 (같은 해시 = 같은 사진)
-    if db.is_duplicate(r["hash"]):
+    # 1) 내 보관함에 이미 있는 사진이면 올리지 않음 (같은 해시 = 같은 사진, 사람마다 따로 셈)
+    if db.is_duplicate(r["hash"], user_id):
         return {"status": "duplicate", "key": None}
 
     # 2) S3에 업로드: r["path"]는 원본 해상도 (HEIC면 원본 해상도 그대로 JPG 변환본)
     s3_key = aws_utils.upload_photo(r["path"], folder)
 
-    # 3) DB에 기록. 실패하면 S3에 올린 것도 지워서 '주인 없는 파일'이 남지 않게
+    # 3) 목록용 썸네일 (분류할 때 만든 작은 JPEG). 실패해도 사진 저장은 계속:
+    #    썸네일이 없으면 목록에서 원본을 보여준다 (get_thumb_url이 알아서 처리)
+    thumb_key = None
+    thumb_path = os.path.join(os.path.dirname(r["path"]), r["thumb"]) if r.get("thumb") else None
+    if thumb_path and os.path.exists(thumb_path):
+        try:
+            thumb_key = aws_utils.upload_thumbnail(thumb_path, s3_key)
+        except Exception:
+            log.exception("썸네일 올리기 실패 (원본만 저장): %s", r["original_name"])
+
+    # 4) DB에 기록. 실패하면 S3에 올린 것(원본+썸네일)도 지워서 '주인 없는 파일'이 남지 않게
     #    category: 화면에서 최종으로 고른 그룹 키 (사용자가 드롭다운으로 바꿨으면 바꾼 값)
     try:
         db.save_photo_record(r["original_name"], s3_key, folder,
                              r.get("labels", []), r["size"], file_hash=r["hash"],
-                             category=r.get("final_group"))
+                             category=r.get("final_group"), thumb_key=thumb_key,
+                             user_id=user_id)
     except sqlite3.IntegrityError:
-        # 1)과 3) 사이에 같은 사진이 먼저 저장된 경우 (두 탭에서 동시에 저장 등)
+        # 1)과 4) 사이에 같은 사진이 먼저 저장된 경우 (두 탭에서 동시에 저장 등)
         aws_utils.delete_photo(s3_key)
         return {"status": "duplicate", "key": None}
     except Exception:

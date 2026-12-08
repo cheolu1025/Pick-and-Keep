@@ -22,6 +22,34 @@
     </div>
   </div>
 
+  {% set pl = s.plan %}
+  <div class="st-plan">
+    <div>
+      <p class="st-k">저장 한도</p>
+      <p class="st-v st-v-fit">{{ pl.total | size }}<small>/ {{ pl.limit | size }}</small></p>
+      <div class="st-limit{% if pl.over %} has-mark{% endif %}" aria-hidden="true"><i style="width:{{ '%.1f' | format(pl.keep_pct_all) }}%"></i><i class="h" style="width:{{ '%.1f' | format(pl.hold_pct_all) }}%"></i>{% if pl.over %}<b class="limit-mark{% if pl.limit_pct > 60 %} is-right{% elif pl.limit_pct < 20 %} is-left{% endif %}" style="left:{{ '%.1f' | format(pl.limit_pct) }}%"><span>무료 {{ pl.limit | size }}</span></b>{% endif %}</div>
+      <p class="st-s">{% if pl.over %}<em>무료 한도를 {{ pl.over_bytes | size }} 넘었어요</em>{% elif pl.near and pl.hold %}보류함 사진 {{ pl.hold | size }}를 정리하면 무료로 계속 쓸 수 있어요{% else %}{{ pl.left | size }} 더 저장할 수 있어요{% endif %}</p>
+    </div>
+    <div>
+      <p class="st-k">이번 달 예상 요금</p>
+      <p class="st-v">{{ '{:,}'.format(pl.price.won) }}<small>원</small></p>
+      <p class="st-s">{% if pl.over %}넘은 만큼 {{ pl.price.bundle_gb }}GB마다 월 {{ '{:,}'.format(pl.price.per_bundle) }}원{% else %}무료 한도 안이에요 · 넘으면 {{ pl.price.bundle_gb }}GB마다 월 {{ '{:,}'.format(pl.price.per_bundle) }}원{% endif %}</p>
+    </div>
+    <div>
+      <p class="st-k">골라서 아낀 용량</p>
+      {% if pl.saved_by_picking %}
+      <p class="st-v">{{ pl.saved_by_picking | size }}</p>
+      <p class="st-s">올린 {{ pl.uploaded | size }} 중 {{ pl.total | size }}만 저장{% if pl.saved_won %} · 월 약 {{ '{:,}'.format(pl.saved_won) }}원 아낌{% endif %}</p>
+      {% else %}
+      <p class="st-v is-empty">—</p>
+      <p class="st-s">사진을 올리고 고를수록 여기에 쌓여요</p>
+      {% endif %}
+    </div>
+  </div>
+  {% if (pl.over or pl.near) and pl.hold %}
+  <a class="st-notice" href="#clean">{% if pl.over %}한도를 넘었어요{% else %}무료 한도가 얼마 안 남았어요{% endif %}. 보류함을 정리하면 공간을 다시 쓸 수 있어요<span>보류함 정리하기</span></a>
+  {% endif %}
+
   <div class="st-cells">
     <a class="st-cell" href="/keep">
       <b>{{ '%02d' | format(s.keep) }}</b>
@@ -40,7 +68,7 @@
     </a>
   </div>
 
-  <div class="st-clean">
+  <div class="st-clean" id="clean">
     <div class="st-clean-head">
       <h2>정리할 사진</h2>
       <p>보류함에서 가장 오래 안 본 사진이에요. 눌러서 남길지 지울지 정해 보세요.</p>
