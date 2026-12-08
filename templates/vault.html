@@ -20,7 +20,7 @@
   <div class="group-head"><h2>{{ g.name }}<span class="group-count">{{ g.photos|length }}장</span></h2></div>
   <div class="grid">
     {% for p in g.photos %}
-    <article class="card vault-card{% if p.remain and p.remain.old %} is-old{% endif %}">
+    <article class="card vault-card{% if p.remain and p.remain.old %} is-old{% endif %}" id="photo-{{ p.id }}">
       <input type="checkbox" class="pick" name="ids" value="{{ p.id }}" form="bulk-form" aria-label="{{ p.filename }} 고르기">
       <a href="/photo/{{ p.id }}" class="vault-thumb">
         <img src="{{ p.url }}" alt="{{ p.filename }}" loading="lazy">

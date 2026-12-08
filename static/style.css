@@ -469,3 +469,6 @@ a.saved-box:hover b { text-decoration: underline; text-underline-offset: 6px; }
   border-radius: 4px; white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis; }
 .hm-space.is-over .hm-space-legend span::before { background: var(--p-red); }
 .hm-space.is-over .hm-space-legend span + span::before { background: var(--p-red); opacity: .55; }
+
+/* 크게 보기에서 돌아오면 보던 사진 위치로 (맨 위로 튀지 않게) */
+.vault-card { scroll-margin-top: 120px; }
