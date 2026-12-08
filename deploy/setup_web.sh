@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Web deploy on EC2: nginx (port 80, password) -> gunicorn (systemd) -> app.py
+# Web deploy on EC2: nginx (port 80, login attempt limit) -> gunicorn (systemd) -> app.py
 # Run on EC2:  cd ~/Pick-and-Keep && bash deploy/setup_web.sh
 # Safe to run again (e.g. after changing the config files in deploy/).
 set -euo pipefail
@@ -29,10 +29,6 @@ echo "== 4. nginx site"
 sudo cp "$SRC/nginx_pickandkeep.conf" /etc/nginx/sites-available/pickandkeep
 sudo ln -sf /etc/nginx/sites-available/pickandkeep /etc/nginx/sites-enabled/pickandkeep
 sudo rm -f /etc/nginx/sites-enabled/default
-if [ ! -s /etc/nginx/pickandkeep.htpasswd ]; then
-    echo "   !! no password file yet: run  bash deploy/set_password.sh <id>  then this script again"
-    exit 1
-fi
 sudo nginx -t
 sudo systemctl reload nginx
 
