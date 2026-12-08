@@ -149,7 +149,10 @@
 </details>
 
 <!-- 아래 고정: 요약 + 저장 -->
-<div class="save-bar" id="save-bar">
+<div class="save-bar" id="save-bar"
+     {% if plan %}data-hold="{{ plan.hold }}" data-total="{{ plan.total }}"
+     data-limit="{{ plan.limit }}" data-limit-text="{{ plan.limit | size }}"
+     data-bundle-gb="{{ plan.price.bundle_gb }}" data-per-bundle="{{ plan.price.per_bundle }}"{% endif %}>
   <div class="save-summary">
     <span><b id="n-keep">0</b>평생</span>
     <span><b id="n-hold">0</b>보류</span>
@@ -159,6 +162,8 @@
   <p class="toast" id="toast" role="status" aria-live="polite" hidden></p>
   <p class="save-warn" id="save-warn" hidden></p>
   <p class="save-note" id="save-note" hidden></p>
+  <!-- 저장하면 무료 한도를 넘을 때: 돈보다 보류함 정리를 먼저 권한다 -->
+  <p class="save-limit" id="save-limit" hidden></p>
   <button type="button" id="save-btn">저장하기</button>
 </div>
 
@@ -266,8 +271,33 @@
     note.hidden = pending > 0 || count.skip === 0;
     note.textContent = `'안 함' ${count.skip}장은 저장되지 않아요`;
     btn.disabled = pending > 0;
+    limitNote(bytes);
     const saving = count.keep + count.hold;
     btn.textContent = saving ? `${saving}장 저장하기` : '저장 없이 끝내기';
+  }
+
+  // 저장하면 무료 한도를 넘는지: 보류함을 정리해서 해결되면 정리를 권하고, 아니면 예상 요금을 알려준다
+  function limitNote(bytes) {
+    const bar = document.getElementById('save-bar');
+    const el = document.getElementById('save-limit');
+    if (!bar.dataset.limit) { el.hidden = true; return; }       // 한도를 못 읽었으면 안내 없이 저장
+    const total = Number(bar.dataset.total), limit = Number(bar.dataset.limit);
+    const hold = Number(bar.dataset.hold);
+    const need = total + bytes - limit;                          // 저장 후 한도를 넘는 크기
+    el.hidden = bytes === 0 || need <= 0;
+    if (el.hidden) return;
+    const head = total > limit ? `지금도 무료 한도(${bar.dataset.limitText})를 넘었어요.`
+                               : `저장하면 무료 한도(${bar.dataset.limitText})를 넘어요.`;
+    if (hold >= need) {
+      el.innerHTML = `${head} 보류함을 정리하면 한도 안에 들어와요. `
+                   + `<a href="/stats#clean" target="_blank" rel="noopener">보류함 정리하기</a>`;
+    } else {
+      const GB = 1024 ** 3;
+      const bundles = Math.ceil(need / (Number(bar.dataset.bundleGb) * GB));
+      const won = (bundles * Number(bar.dataset.perBundle)).toLocaleString('ko-KR');
+      el.textContent = `${head} 저장하면 이번 달 예상 요금은 ${won}원이에요 `
+                     + `(${bar.dataset.bundleGb}GB마다 월 ${Number(bar.dataset.perBundle).toLocaleString('ko-KR')}원).`;
+    }
   }
 
   // ---- 이벤트 ----
