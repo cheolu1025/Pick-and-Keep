@@ -3,12 +3,15 @@
 Run from the project root on the laptop (venv active):
     python3 deploy/check_access.py          # read-only check
     python3 deploy/check_access.py --fix    # replace the SSH rule with this laptop's current IP
+    python3 deploy/check_access.py --open-https   # open port 443 to everyone (needed once, for HTTPS)
 
 What it checks:
   - server state and current public IP (changes every time the lab restarts)
   - this laptop's public IP (changes when you move to another Wi-Fi)
   - whether the security group's SSH rule allows this laptop
+  - whether port 443 (HTTPS) is open
 Only the SSH (port 22) rule is changed by --fix; HTTP (port 80) is never touched.
+--open-https only adds a rule for port 443 and changes nothing else.
 """
 
 import os
@@ -61,6 +64,20 @@ def replace_ssh_rule(ec2, sg_id: str, old: list[str], new_cidr: str) -> None:
         }])
 
 
+def open_to_all(sg: dict, port: int) -> bool:
+    """True if the security group lets every address reach this port."""
+    return any(r["CidrIp"] == "0.0.0.0/0" for p in sg["IpPermissions"]
+               if p.get("FromPort") == port and p.get("ToPort") == port
+               for r in p.get("IpRanges", []))
+
+
+def open_https(ec2, sg_id: str) -> None:
+    ec2.authorize_security_group_ingress(GroupId=sg_id, IpPermissions=[{
+        "IpProtocol": "tcp", "FromPort": 443, "ToPort": 443,
+        "IpRanges": [{"CidrIp": "0.0.0.0/0", "Description": f"HTTPS for everyone {date.today()}"}],
+    }])
+
+
 def main() -> int:
     fix = "--fix" in sys.argv
     ec2 = boto3.client("ec2", region_name=REGION)
@@ -97,8 +114,15 @@ def main() -> int:
         print(f"[FIXED] SSH rule now allows only {laptop_cidr}")
         ok = True
 
+    https = open_to_all(sg, 443)
+    if not https and "--open-https" in sys.argv:
+        open_https(ec2, sg["GroupId"])
+        print("[OPENED] port 443 (HTTPS) is now open to everyone")
+        https = True
+
     print()
     print(f"web      : http://{server_ip}")
+    print(f"HTTPS 443: {'open' if https else 'closed (--open-https opens it)'}")
     if ok:
         print(f"SSH      : OK -> ssh -i {KEY_PATH} ubuntu@{server_ip}")
         return 0

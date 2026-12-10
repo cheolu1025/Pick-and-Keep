@@ -14,6 +14,7 @@ session cookie (the visitor cannot change it without FLASK_SECRET_KEY).
 The password is checked by db.check_login() and never kept anywhere.
 """
 
+import os
 from datetime import timedelta
 
 from flask import (Blueprint, flash, g, jsonify, redirect, render_template,
@@ -74,6 +75,10 @@ def init_app(app) -> None:
     if app.config.get("SESSION_COOKIE_SAMESITE") is None:
         # other sites cannot make a logged-in browser send a form to this site
         app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    if os.environ.get("COOKIE_SECURE", "").strip().lower() == "true":
+        # the server has HTTPS (deploy/setup_https.sh sets this in .env):
+        # the browser sends the login cookie only over an encrypted connection
+        app.config["SESSION_COOKIE_SECURE"] = True
     app.permanent_session_lifetime = STAY_LOGGED_IN
     app.register_blueprint(bp)
     app.before_request(_require_login)

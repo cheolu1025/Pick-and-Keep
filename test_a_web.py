@@ -186,12 +186,49 @@ def test_photo_actions(u1: int, u2: int) -> None:
         aws_utils.move_photo, aws_utils.get_download_url = real_move, real_url
 
 
+def test_cookie_secure() -> None:
+    from flask import Flask
+
+    def cookie_secure(value: str | None) -> bool:
+        """What auth.init_app() decides for a new app when .env has COOKIE_SECURE=value."""
+        if value is None:
+            os.environ.pop("COOKIE_SECURE", None)
+        else:
+            os.environ["COOKIE_SECURE"] = value
+        mini = Flask("cookie_test")
+        auth.init_app(mini)
+        return bool(mini.config["SESSION_COOKIE_SECURE"])
+
+    before = os.environ.get("COOKIE_SECURE")
+    try:
+        assert [cookie_secure(v) for v in (None, "", "false", "true", " TRUE ")] == \
+            [False, False, False, True, True]
+    finally:
+        os.environ.pop("COOKIE_SECURE", None)
+        if before is not None:
+            os.environ["COOKIE_SECURE"] = before
+
+    # what the browser is told at login, without and with the setting
+    old = app.config["SESSION_COOKIE_SECURE"]
+    try:
+        for secure in (False, True):
+            app.config["SESSION_COOKIE_SECURE"] = secure
+            r = login(app.test_client(), "cheolu")
+            cookie = r.headers["Set-Cookie"]
+            assert r.status_code == 302 and ("Secure" in cookie) == secure, cookie
+            assert "HttpOnly" in cookie and "SameSite=Lax" in cookie
+    finally:
+        app.config["SESSION_COOKIE_SECURE"] = old
+    ok("COOKIE_SECURE=true: the login cookie is sent only over HTTPS (off by default)")
+
+
 def main() -> int:
     try:
         db.init_db()
         test_login_required()
         u1, u2 = test_signup_and_login()
         test_photo_actions(u1, u2)
+        test_cookie_secure()
     finally:
         _remove_db()
     print("\nAll web tests passed")
