@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Web deploy on EC2: nginx (port 80, login attempt limit) -> gunicorn (systemd) -> app.py
+# HTTPS (port 443) is added afterwards by deploy/setup_https.sh.
 # Run on EC2:  cd ~/Pick-and-Keep && bash deploy/setup_web.sh
 # Safe to run again (e.g. after changing the config files in deploy/).
 set -euo pipefail
@@ -25,11 +26,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now pickandkeep
 sudo systemctl restart pickandkeep
 
-echo "== 4. nginx site"
-sudo cp "$SRC/nginx_pickandkeep.conf" /etc/nginx/sites-available/pickandkeep
-sudo ln -sf /etc/nginx/sites-available/pickandkeep /etc/nginx/sites-enabled/pickandkeep
-sudo rm -f /etc/nginx/sites-enabled/default
-sudo nginx -t
-sudo systemctl reload nginx
+echo "== 4. nginx site (HTTPS version if deploy/setup_https.sh has been run on this server)"
+bash "$SRC/install_nginx_site.sh"
 
 echo "== done: $(systemctl is-active pickandkeep) / nginx $(systemctl is-active nginx)"

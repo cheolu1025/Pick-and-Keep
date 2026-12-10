@@ -21,3 +21,9 @@
 # cleanup_tmp.py (B): delete upload folders in tmp/ older than 24 hours (keeps _cache).
 # Server clock is UTC, so 19:00 UTC = 04:00 KST (not during the day / demo).
 0 19 * * * cd /home/ubuntu/Pick-and-Keep && mkdir -p logs && venv/bin/python cleanup_tmp.py >> logs/cleanup_tmp.log 2>&1
+
+# update_domain.sh: point the site's DuckDNS name at this server's current IP (the IP
+# changes every time the Learner Lab restarts): once at boot, then every 5 minutes.
+# Does nothing until deploy/set_domain.sh has been run on this server.
+@reboot sleep 30 && cd /home/ubuntu/Pick-and-Keep && mkdir -p logs && bash deploy/update_domain.sh >> logs/update_domain.log 2>&1
+*/5 * * * * cd /home/ubuntu/Pick-and-Keep && mkdir -p logs && bash deploy/update_domain.sh >> logs/update_domain.log 2>&1
