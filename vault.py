@@ -197,11 +197,21 @@ def home_summary(thumbs: int = 3) -> dict | None:
         bundles.append({"key": g["key"], "name": g["name"], "count": len(g["photos"]),
                         "hold": hold_by_group.get(g["key"], 0), "thumbs": picks})
     bundles.sort(key=lambda b: -b["count"])               # 사진 많은 묶음부터
+    # 첫 화면 오른쪽 동그라미: 최근에 평생 보관한 사진 3장 / 보류함 카드 사진 1장
+    recent = sorted(keep, key=lambda p: p.get("kept_at") or p.get("uploaded_at") or "", reverse=True)[:3]
+    for p in recent:
+        p["url"] = aws_utils.get_thumb_url(p)
+    hold_pick = sorted(hold, key=lambda p: p.get("uploaded_at") or "", reverse=True)[:1]
+    for p in hold_pick:
+        p["url"] = aws_utils.get_thumb_url(p)
     return {
         "keep": len(keep), "hold": len(hold),
         "keep_size": keep_size, "hold_size": hold_size, "total_size": total,
         "keep_pct": round(keep_size / total * 100) if total else 0,
         "bundles": bundles,
+        "recent": recent,
+        "hold_thumb": hold_pick[0]["url"] if hold_pick else None,
+        "hold_period": db.hold_period_label(),
         "plan": plan(current_uid()),
     }
 

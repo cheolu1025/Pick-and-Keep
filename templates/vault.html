@@ -1,11 +1,21 @@
 {% extends "base.html" %}
 {% block title %}{{ folder_name }} · Pick & Keep{% endblock %}
+{% block body_class %}home sub{% endblock %}
 {% block content %}
-<h1 class="page-title">{{ folder_name }}</h1>
-<p class="page-sub">
-  {% if folder == 'keep' %}오래 남기기로 한 사진이에요. 사진을 누르면 크게 볼 수 있어요.
-  {% else %}{{ period }} 동안 한 번도 열어 보지 않은 사진은 정리할지 다시 물어봐요.<br>사진을 눌러 크게 보면 기간이 처음부터 다시 시작돼요.{% endif %}
-</p>
+<header class="hk-page">
+  <p class="hk-page-en" aria-hidden="true">{{ 'Keep' if folder == 'keep' else 'Hold' }}</p>
+  <div class="hk-page-text">
+    <h1 class="page-title">{{ folder_name }}</h1>
+    <p class="page-sub">
+      {% if folder == 'keep' %}오래 남기기로 한 사진이에요. 사진을 누르면 크게 볼 수 있어요.
+      {% else %}{{ period }} 동안 한 번도 열어 보지 않은 사진은 정리할지 다시 물어봐요.<br>사진을 눌러 크게 보면 기간이 처음부터 다시 시작돼요.{% endif %}
+    </p>
+  </div>
+  {% if photos %}
+  {% set ns = namespace(total=0) %}{% for p in photos %}{% set ns.total = ns.total + (p.size or 0) %}{% endfor %}
+  <p class="hk-page-sum"><b>{{ photos|length }}</b>장<span>{{ ns.total | size }}</span></p>
+  {% endif %}
+</header>
 
 {% if folder == 'hold' and photos|selectattr('remain.old')|list and not only_old %}
 <p class="vault-filter"><a href="/hold?old=1">오래 안 본 사진만 보기</a></p>

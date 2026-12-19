@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}자주 묻는 질문 · Pick & Keep{% endblock %}
+{% block body_class %}home info{% endblock %}
+{% block content %}
+<article class="ab">
+  {% include "_info_tabs.html" %}
+  <h1>자주 묻는 질문</h1>
+
+  <dl class="ab-faq">
+    <dt>어떤 사진을, 하루에 몇 장까지 올릴 수 있나요?</dt>
+    <dd>JPG, PNG, HEIC(아이폰 사진)를 여러 장 한 번에 올릴 수 있어요. AI 분류는 사진 수만큼 비용이 들어서 하루 {{ daily }}장까지로 정해 두었어요.</dd>
+    <dt>AI가 묶음을 잘못 나누면요?</dt>
+    <dd>분류 화면에서 사진마다 묶음을 직접 바꿀 수 있어요. AI는 묶음을 제안할 뿐이고, 어떤 사진을 남길지는 언제나 직접 정해요.</dd>
+    <dt>보류함 사진은 지워지나요?</dt>
+    <dd>저절로 지우지 않아요. {{ hold_period }} 동안 한 번도 안 본 사진이 있으면 첫 화면에서 알려 주니, 그때 남길지 정하면 돼요.</dd>
+    <dt>무료로 얼마나 쓸 수 있나요?</dt>
+    <dd>평생 보관함과 보류함을 합쳐서 {{ limit | size }}까지 무료예요. 넘으면 {{ price.bundle_gb }} GB마다 월 {{ '{:,}'.format(price.per_bundle) }}원의 예상 요금을 보여 주지만, 수업용 시험 서비스라 실제로 결제되지는 않아요.</dd>
+    <dt>다른 사람이 내 사진을 볼 수 있나요?</dt>
+    <dd>아니요. 내 사진은 내 계정으로 로그인했을 때만 보여요. 자세한 내용은 <a href="{{ url_for('privacy') }}">개인정보 처리방침</a>에 있어요.</dd>
+  </dl>
+
+  <p class="ab-links"><a href="/">← 첫 화면으로</a></p>
+</article>
+{% endblock %}
