@@ -25,7 +25,7 @@ from botocore.exceptions import ClientError
 from botocore.httpsession import get_cert_path
 
 INSTANCE_NAME = os.getenv("EC2_INSTANCE_NAME", "pick-and-keep-server")
-KEY_PATH = "~/.ssh/pick-and-keep-key.pem"
+KEY_PATH = "~/.ssh/pick-and-keep-key2"
 REGION = os.getenv("AWS_REGION", "us-east-1")
 
 
