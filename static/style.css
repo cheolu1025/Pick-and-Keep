@@ -949,3 +949,12 @@ body.picking .debug { margin-top: 30px; }
   body.picking .card .dest button, body.picking .card .dest button:first-child, body.picking .card .dest button:last-child { padding: 5px 9px; }
   body.picking .save-bar { left: 12px; right: 12px; transform: none; width: auto; max-width: none; border-radius: 22px; padding: 12px 14px; }
 }
+
+/* 첫 화면 왼쪽 카드: 사진 위에 한 줄 설명. 사진을 올린 뒤에는 세 줄이 '골라낸 결과' 숫자로 바뀐다 (.is-result) */
+.hk-how .ph::after { content: ""; position: absolute; inset: 35% 0 0; background: linear-gradient(180deg, transparent, rgba(30, 25, 18, .62)); }
+.hk-how .ph .cap { position: absolute; left: 16px; right: 16px; bottom: 12px; z-index: 1; color: #fff; font-size: .9rem; font-weight: 600; }
+.hk-how.is-result li { align-items: baseline; }
+.hk-how.is-result li a { display: flex; flex: 1; justify-content: space-between; align-items: baseline; text-decoration: none; color: inherit; }
+.hk-how.is-result li a:hover span { color: var(--hk-ac); }
+.hk-how.is-result li b { font-family: "Fraunces", var(--serif); font-style: italic; font-weight: 600; font-size: 1.2rem; line-height: 1; }
+.hk-how.is-result li b small { font-family: var(--sans); font-style: normal; font-weight: 400; font-size: .78rem; color: var(--muted); margin-left: 3px; }

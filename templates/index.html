@@ -91,13 +91,31 @@
 {% if banner %}<a class="hm-banner" href="/hold?old=1">{{ banner }}<span>보러 가기</span></a>{% endif %}
 
 <section class="hk-cards">
-  <div class="hk-c hk-how" id="how">
-    <div class="ph"><img src="{{ S }}warm/sample_05.jpg" alt="" loading="lazy"><i aria-hidden="true">✦</i></div>
+  {# 왼쪽 카드: 처음에는 쓰는 순서 안내, 사진을 올린 뒤에는 '골라낸 결과' (올린 수 → 남긴 수 → 덜어낸 용량).
+     올린 기록보다 보관한 사진이 많으면(기록을 남기기 전 사진) 숫자가 맞지 않으니 안내를 그대로 둔다 #}
+  {% set kept = (home.keep + home.hold) if home else 0 %}
+  {% set picked = pl and pl.uploaded_count and pl.uploaded_count >= kept %}
+  <div class="hk-c hk-how{% if picked %} is-result{% endif %}" id="how">
+    <div class="ph">
+      {% if picked and home.recent %}<img src="{{ (home.recent[1] if home.recent|length > 1 else home.recent[0]).url }}" alt="" loading="lazy">
+      {% elif picked and home.hold_thumb %}<img src="{{ home.hold_thumb }}" alt="" loading="lazy">
+      {% else %}<img src="{{ S }}warm/sample_05.jpg" alt="" loading="lazy">{% endif %}
+      <i aria-hidden="true">✦</i>
+      <span class="cap">{% if not picked %}이렇게 써요{% elif not kept %}올린 {{ pl.uploaded_count }}장 중 아직 남긴 사진이 없어요{% elif kept < pl.uploaded_count %}올린 {{ pl.uploaded_count }}장 중 {{ kept }}장만 남겼어요{% else %}올린 {{ kept }}장을 모두 남겼어요{% endif %}</span>
+    </div>
+    {% if picked %}
+    <ol>
+      <li><span>01/ 올린 사진</span><b>{{ pl.uploaded_count }}<small>장</small></b></li>
+      <li><a href="/keep"><span>02/ 남긴 사진</span><b>{{ kept }}<small>장</small></b></a></li>
+      <li><a href="/stats"><span>03/ 덜어낸 용량</span><b>{{ pl.saved_by_picking | size }}</b></a></li>
+    </ol>
+    {% else %}
     <ol>
       <li><span>01/</span><span>사진 여러 장 고르기</span></li>
       <li><span>02/</span><span>AI가 묶음으로 나누기</span></li>
       <li><span>03/</span><span>평생 보관 · 보류 · 안 함</span></li>
     </ol>
+    {% endif %}
   </div>
 
   <a class="hk-c hk-space{% if pl %} is-{{ pl.state }}{% endif %}" href="/stats" style="background-image:url({{ url_for('static', filename='home/cherry.jpg') }})">
