@@ -39,7 +39,7 @@
 
   <div class="hk-under">
     <div class="hk-intro">
-      <div id="actions"><label class="hk-pick" for="photos" tabindex="0">↗ 사진 고르기</label></div>
+      <div id="actions"><p class="hk-pick">↗ 사진 고르기</p></div>
       <p>여러 장을 한 번에 올리면 AI가 사람·음식·풍경처럼 묶어 줘요. 묶음마다 평생 보관할지, 보류할지 정하면 끝이에요.</p>
       {% if room and room.left <= [20, room.limit // 10] | max %}
       <p class="hm-room">{% if room.left %}오늘 {{ room.left }}장 더 올릴 수 있어요 (하루 {{ room.limit }}장){% else %}오늘은 하루 {{ room.limit }}장을 다 올렸어요. 내일 다시 올려 주세요.{% endif %}</p>
@@ -149,7 +149,7 @@
   const form = document.getElementById('upload-form');
   const input = document.getElementById('photos');
   const count = document.getElementById('count');
-  const btn = document.getElementById('actions');  // "사진 고르기" 글자 버튼
+  const btn = document.getElementById('actions');  // "사진 고르기" 설명 제목
   const meter = document.getElementById('meter');  // 저장 공간 막대 (올리는 동안은 진행률로 바뀜)
   const box = document.getElementById('progress');
   const bar = document.getElementById('progress-bar');
@@ -160,7 +160,6 @@
 
   function busy(on) {
     form.classList.toggle('is-busy', on);   // 올리는 동안 사진 카드는 눌리지 않게
-    btn.hidden = on;
     box.hidden = !on;
     if (meter) meter.hidden = on;
     input.disabled = on;
@@ -175,7 +174,7 @@
     if (input.files.length) form.requestSubmit();
   });
 
-  // 키보드로도 사진 카드 / "사진 고르기"를 누를 수 있게 (label은 Enter로 안 열림)
+  // 키보드로도 사진 카드를 누를 수 있게 (label은 Enter로 안 열림)
   document.querySelectorAll('label[for="photos"]').forEach(el => el.addEventListener('keydown', e => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
   }));
