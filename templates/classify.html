@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}보관할 사진 고르기 · Pick & Keep{% endblock %}
 
-{% block body_class %}picking{% endblock %}
+{% block body_class %}home sub picking{% endblock %}
 
 {# ---------- 사진 한 장 (모든 칸에서 같이 씀) ---------- #}
 {% macro photo_card(p, current_group, review=false) %}
@@ -78,8 +78,14 @@
 {% endmacro %}
 
 {% block content %}
-<h1 class="page-title">보관할 사진 고르기</h1>
-<p class="page-sub">묶음마다 한 번에 정하고, 다르게 둘 사진만 아래에서 바꿔요.<br>AI가 잘못 묶었다면 사진 아래 그룹 이름을 눌러 옮길 수 있어요.</p>
+<header class="hk-page">
+  <p class="hk-page-en" aria-hidden="true">Pick</p>
+  <div class="hk-page-text">
+    <h1 class="page-title">보관할 사진 고르기</h1>
+    <p class="page-sub">묶음마다 한 번에 정하고, 다르게 둘 사진만 아래에서 바꿔요.<br>AI가 잘못 묶었다면 사진 아래 그룹 이름을 눌러 옮길 수 있어요.</p>
+  </div>
+  <p class="hk-page-sum"><b>{{ all_results|length }}</b>장<span>이번에 올린 사진</span></p>
+</header>
 {% if aws_key_error %}
 <p class="flash flash-error">AWS 연결이 만료돼서 일부 사진을 분석하지 못했어요. Learner Lab을 켜고 자격 증명(credentials)을 새로 넣은 뒤, 사진을 다시 올려 주세요.</p>
 {% endif %}

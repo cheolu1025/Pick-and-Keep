@@ -855,3 +855,97 @@ body.auth .auth-other a { color: var(--hk-ac); }
   body.auth .topbar .muted { display: none; }
   body.auth .hk-mode { margin-left: auto; }
 }
+
+/* =====================================================================
+   사진 올린 뒤의 세 화면: 분류 중 · 보관할 사진 고르기 · 저장 완료 — 첫 화면과 같은 디자인
+   (body.home.sub.flow = 분류 중·저장 완료, body.home.sub.picking = 고르기)
+   묶음 판·사진 모서리·알약 버튼은 위의 body.sub 규칙을 그대로 쓰고, 여기서는 이 화면에만 있는 것만 맞춘다
+   ===================================================================== */
+/* 분류 중: 진행률을 둥근 판 하나에 */
+body.flow .processing { max-width: none; margin: 0; background: var(--hk-sf); border-radius: 24px; padding: 30px 32px 32px; }
+body.flow .progress-head { align-items: flex-end; margin-bottom: 14px; }
+body.flow .progress-head strong { font-size: 1rem; }
+body.flow .progress-pct { font-family: "Fraunces", var(--serif); font-style: italic; font-weight: 700; font-size: 2.6rem; line-height: 1; }
+body.flow .progress-track { height: 10px; border-radius: 999px; }
+body.flow .progress-bar { border-radius: 999px; }
+body.flow .processing-done { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; margin-top: 26px; }
+body.flow .processing-done img, body.flow .processing-done span { border-radius: 12px; }
+body.flow .processing-done span { color: var(--hk-ac); }
+body.flow .processing-warn { margin-top: 20px; background: var(--hk-sf2); border-radius: 16px; padding: 16px 18px; color: var(--ink); }
+body.flow .processing-warn p { color: var(--hk-ac); font-weight: 600; }
+
+/* 저장 완료: 숫자 3개를 판 3개로, 안내는 그 아래 판 하나로 */
+body.flow .saved-grid { max-width: none; margin: 0; border: 0; gap: 16px; }
+body.flow .saved-box { text-align: left; background: var(--hk-sf); border-radius: 24px; padding: 26px 28px; }
+body.flow .saved-box + .saved-box { border-left: 0; }
+body.flow .saved-box b { font-family: "Fraunces", var(--serif); font-style: italic; font-weight: 600; font-size: 3.4rem; line-height: 1; margin-bottom: 10px; }
+body.flow .saved-box.g-hold b { color: var(--hk-ac); }
+body.flow .saved-box span { color: var(--ink); font-weight: 600; font-size: .95rem; }
+body.flow .saved-info { max-width: none; margin: 16px 0 0; text-align: left; background: var(--hk-sf); border-radius: 24px; padding: 24px 28px; }
+body.flow .saved-info:empty { display: none; }
+body.flow .saved-info p { margin: 6px 0; }
+body.flow .saved-info .big { font-family: var(--sans); font-size: 1.2rem; font-weight: 600; margin-bottom: 10px; }
+body.flow .saved-info .big b { color: var(--hk-ac); }
+body.flow .saved-actions { text-align: left; margin-top: 22px; }
+
+/* 고르기: 확인 필요 칸 */
+body.picking .g-review .group-head h2 { color: var(--hk-ac); }
+body.picking .review-help { margin: 0 0 14px; }
+body.picking .g-review.is-empty { padding-bottom: 20px; }
+body.picking .g-review.is-empty .group-head { margin-bottom: 6px; }
+body.picking .g-review.is-empty .review-help { margin: 0; }
+body.picking .chip.g-review, body.picking .review-why, body.picking .changed-mark { color: var(--hk-ac); }
+body.picking .g-review .card img { outline-color: var(--hk-ac); }
+
+/* 고르기: 묶음 전체 버튼(평생 보관 / 보류 / 저장 안 함) = 밝기 버튼과 같은 알약 묶음 */
+body.picking .seg { gap: 2px; background: var(--hk-sf2); border-radius: 999px; padding: 4px; }
+body.picking .seg button, body.picking .seg button:first-child, body.picking .seg button:last-child {
+  margin-left: 0; border: 0; border-radius: 999px; background: none; padding: 9px 18px; color: var(--muted); }
+body.picking .seg button:hover { color: var(--ink); }
+body.picking .seg button.on { background: var(--hk-btn); color: var(--hk-btx); }
+body.picking .seg button.on[data-dest="hold"] { background: var(--hk-ac); color: var(--hk-btx); }
+body.picking .seg button.on[data-dest="skip"] { background: var(--faint); color: var(--ink); }
+
+/* 고르기: 사진 한 장. 남길지 정하는 화면이라 보관함 목록보다 사진을 크게 */
+body.picking .grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 26px 18px; }
+body.picking .card .no { margin: 12px 2px 2px; font-family: var(--sans); font-size: .78rem; letter-spacing: .08em; color: var(--muted); }
+body.picking .card .name { margin: 0 2px 4px; color: var(--muted); }
+body.picking .labels { justify-content: flex-start; }
+body.picking .all-labels, body.picking .card .sub-why { padding: 0 2px; }
+body.picking .card .dest button, body.picking .card .dest button:first-child, body.picking .card .dest button:last-child {
+  margin-left: 0; border-radius: 999px; padding: 5px 12px; background: var(--hk-sf2); border: 1px solid var(--line); color: var(--muted); }
+body.picking .card .dest button:hover { border-color: var(--ink); color: var(--ink); }
+body.picking .card .dest button.on { background: var(--hk-btn); border-color: var(--hk-btn); color: var(--hk-btx); }
+body.picking .card .dest button.on[data-dest="hold"] { background: var(--hk-ac); border-color: var(--hk-ac); color: var(--hk-btx); }
+body.picking .card .dest button.on[data-dest="skip"] { background: var(--faint); border-color: var(--faint); color: var(--ink); }
+body.picking .g-review .group-select { color: var(--hk-ac); border-bottom-color: var(--hk-ac); }
+/* 그룹 고르는 화살표: 어두운 화면에서는 밝은 색으로 */
+html[data-theme="dark"] body.picking .group-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23F1EBE3'/%3E%3C/svg%3E"); }
+html[data-theme="dark"] body.picking .group-select option { color: #1a1510; }
+
+/* 고르기: 아래 고정 줄 = 보관함의 '여러 장 옮기기'와 같은 떠 있는 판 */
+body.picking .save-bar { left: 50%; right: auto; bottom: 16px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px);
+  gap: 8px 26px; padding: 10px 12px 10px 28px; border: 0; border-radius: 30px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);   /* 뒤 사진이 비쳐도 글자가 읽히게 조금만 투명 */
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 10px 30px rgba(40, 30, 20, .14); }
+body.picking .toast { border-radius: 999px; background: var(--hk-btn); color: var(--hk-btx); }
+body.picking .save-summary b { font-family: "Fraunces", var(--serif); font-style: italic; font-weight: 600; font-size: 1.5rem; }
+body.picking #save-btn { border-radius: 999px; background: var(--hk-btn); color: var(--hk-btx); padding: 12px 28px; }
+body.picking #save-btn:hover { opacity: .88; }
+body.picking .save-warn, body.picking .save-limit { color: var(--hk-ac); }
+body.picking .debug { margin-top: 30px; }
+
+@media (max-width: 760px) {
+  body.flow .processing { padding: 22px 18px 24px; }
+  body.flow .saved-grid { gap: 8px; }
+  body.flow .saved-box { padding: 18px 14px; border-radius: 18px; }
+  body.flow .saved-box b { font-size: 2.4rem; }
+  body.flow .saved-box span { font-size: .8rem; }
+  body.flow .saved-info { padding: 20px 18px; }
+  body.picking .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 10px; }
+  body.picking .seg button, body.picking .seg button:first-child, body.picking .seg button:last-child { padding: 8px 12px; }
+  body.picking .card .dest { gap: 4px; }
+  body.picking .card .dest button, body.picking .card .dest button:first-child, body.picking .card .dest button:last-child { padding: 5px 9px; }
+  body.picking .save-bar { left: 12px; right: 12px; transform: none; width: auto; max-width: none; border-radius: 22px; padding: 12px 14px; }
+}
