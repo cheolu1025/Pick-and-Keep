@@ -24,8 +24,10 @@ import db
 
 bp = Blueprint("auth", __name__)
 
-# screens that work without a login
-OPEN_ENDPOINTS = {"auth.login", "auth.signup", "auth.logout", "static"}
+# screens that work without a login. about / faq / privacy (routes in app.py) are the
+# service's information pages: the privacy policy has to be readable before signing up.
+OPEN_ENDPOINTS = {"auth.login", "auth.signup", "auth.logout", "static",
+                  "about", "faq", "privacy"}
 STAY_LOGGED_IN = timedelta(days=14)
 
 SIGNUP_MESSAGES = {
