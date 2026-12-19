@@ -19,4 +19,5 @@
   {% if signup_open %}처음이신가요? <a href="{{ url_for('auth.signup') }}">가입하기</a>
   {% else %}지금은 새로 가입할 수 없어요.{% endif %}
 </p>
+<p class="auth-other"><a href="{{ url_for('about') }}">서비스 소개</a> · <a href="{{ url_for('privacy') }}">개인정보 처리방침</a></p>
 {% endblock %}

@@ -76,7 +76,12 @@ def test_login_required() -> None:
     assert c.get("/static/style.css").status_code == 200
     assert c.get("/login", headers=PAGE).status_code == 200
     assert c.get("/signup", headers=PAGE).status_code == 200
-    ok("every screen needs a login (pages -> /login?next=..., scripts -> 401, static files open)")
+    # the information pages are open, so the privacy policy can be read before signing up
+    for path in ("/about", "/faq", "/privacy"):
+        assert c.get(path, headers=PAGE).status_code == 200, path
+    assert 'href="/privacy"' in text(c.get("/signup", headers=PAGE))
+    ok("every screen needs a login (pages -> /login?next=..., scripts -> 401), "
+       "except static files and the information pages (about, faq, privacy)")
 
 
 def test_signup_and_login() -> tuple[int, int]:

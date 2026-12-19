@@ -21,8 +21,10 @@
   <p class="hint">{{ min_password }}자 이상. 다른 곳에서 쓰는 비밀번호는 쓰지 마세요.</p>
   <label for="password2">비밀번호 한 번 더</label>
   <input id="password2" name="password2" type="password" autocomplete="new-password" required>
+  <p class="hint">가입하면 <a href="{{ url_for('privacy') }}">개인정보 처리방침</a>에 따라 계정과 사진 정보를 처리해요.</p>
   <button class="btn btn-dark">가입하기</button>
 </form>
 {% endif %}
 <p class="auth-other">이미 계정이 있나요? <a href="{{ url_for('auth.login') }}">로그인</a></p>
+<p class="auth-other"><a href="{{ url_for('about') }}">서비스 소개</a> · <a href="{{ url_for('privacy') }}">개인정보 처리방침</a></p>
 {% endblock %}

@@ -29,4 +29,13 @@ sudo systemctl restart pickandkeep
 echo "== 4. nginx site (HTTPS version if deploy/setup_https.sh has been run on this server)"
 bash "$SRC/install_nginx_site.sh"
 
+echo "== 5. server log (journald, holds the app's request log): delete after 14 days"
+# nginx already deletes its access log after 14 days (logrotate). journald only has a
+# size limit by default, so give it the same 14 days. A new log file every day, so a
+# file never holds much more than the day it was written.
+sudo mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nMaxRetentionSec=14day\nMaxFileSec=1day\n' \
+    | sudo tee /etc/systemd/journald.conf.d/pickandkeep.conf >/dev/null
+sudo systemctl restart systemd-journald
+
 echo "== done: $(systemctl is-active pickandkeep) / nginx $(systemctl is-active nginx)"
