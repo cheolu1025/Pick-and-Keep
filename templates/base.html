@@ -10,30 +10,88 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Nanum+Pen+Script&display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {# 새 디자인 화면: 홈·보관함·확보 용량·안내 + 로그인·가입 (로그인·가입 템플릿은 A 담당이라 여기서 판단) #}
+  {% set is_auth = request.endpoint in ('auth.login', 'auth.signup') %}
+  {% set new_look = 'home' in self.body_class() or is_auth %}
+  {% if new_look %}
+  {# Pick·Keep 큰 글씨 글꼴을 먼저 받아 둔다 (늦게 바뀌어 보이는 것 방지) #}
+  <link rel="preload" href="{{ url_for('static', filename='fonts/fraunces-italic.woff2') }}" as="font" type="font/woff2" crossorigin>
+  {# 밝게/어둡게: 지난번에 고른 모드를 화면이 그려지기 전에 적용 (깜빡임 방지) #}
+  <script>try { if (localStorage.getItem('pk-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) {}</script>
+  {% endif %}
+  {% block head %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% block body_class %}{% endblock %}{% if is_auth %} home auth{% endif %}">
   <header class="topbar">
     <a class="brand" href="{{ url_for('index') }}">Pick <span>&amp;</span> Keep</a>
     {# 메뉴는 로그인한 사람에게만 (로그인·가입 화면에서는 눌러도 로그인 화면으로 돌아와서 뺌) #}
     {% if vault_on and g.user %}
     <nav class="nav">
-      <a href="/" {% if request.path == '/' %}aria-current="page"{% endif %}>홈</a>
-      <a href="/keep" {% if request.path == '/keep' %}aria-current="page"{% endif %}>평생 보관함</a>
-      <a href="/hold" {% if request.path == '/hold' %}aria-current="page"{% endif %}>보류함</a>
-      <a href="/stats" {% if request.path == '/stats' %}aria-current="page"{% endif %}>확보 용량</a>
-      {% include "_account.html" %}
+      <span class="nav-links">
+        <a href="/" {% if request.path == '/' %}aria-current="page"{% endif %}>홈</a>
+        <a href="/keep" {% if request.path == '/keep' %}aria-current="page"{% endif %}>평생 보관함</a>
+        <a href="/hold" {% if request.path == '/hold' %}aria-current="page"{% endif %}>보류함</a>
+        <a href="/stats" {% if request.path == '/stats' %}aria-current="page"{% endif %}>확보 용량</a>
+      </span>
+      {% if new_look %}
+      <span class="hk-mode" role="group" aria-label="화면 밝기">
+        <button type="button" data-theme-set="light" aria-pressed="true" title="밝게">☀<span class="sr-only">밝게</span></button>
+        <button type="button" data-theme-set="dark" aria-pressed="false" title="어둡게">☾<span class="sr-only">어둡게</span></button>
+      </span>
+      {% endif %}
+      <span class="nav-me">{% include "_account.html" %}</span>
     </nav>
     {% else %}
     <span class="muted">AI가 묶고, 내가 고르는 사진 백업</span>
+    {% if new_look %}
+    <span class="hk-mode" role="group" aria-label="화면 밝기">
+      <button type="button" data-theme-set="light" aria-pressed="true" title="밝게">☀<span class="sr-only">밝게</span></button>
+      <button type="button" data-theme-set="dark" aria-pressed="false" title="어둡게">☾<span class="sr-only">어둡게</span></button>
+    </span>
+    {% endif %}
     {% endif %}
   </header>
   <main class="container">
+    {% if is_auth %}
+    {# 로그인·가입: 왼쪽은 첫 화면과 같은 Pick·Keep 글씨, 오른쪽 카드 안에 원래 화면 #}
+    <div class="hk-auth">
+      <div class="hk-auth-art" aria-hidden="true">
+        <span class="hk-corner tl"></span><span class="hk-corner tr"></span><span class="hk-corner bl"></span><span class="hk-corner br"></span>
+        <span class="hk-side l">PICK &amp; KEEP — 2026</span>
+        <p class="hk-auth-word">Pick</p>
+        <p class="hk-auth-word r">Keep</p>
+        <p class="hk-auth-tag">AI가 비슷한 사진끼리 묶고,<br>남길 사진만 오래 보관해요.</p>
+      </div>
+      <section class="hk-auth-card">
+    {% endif %}
     {% block flashes %}
     {% with messages = get_flashed_messages() %}
       {% for m in messages %}<p class="flash">{{ m }}</p>{% endfor %}
     {% endwith %}
     {% endblock %}
     {% block content %}{% endblock %}
+    {% if is_auth %}
+      </section>
+    </div>
+    {% endif %}
   </main>
+  {% if new_look %}
+  <script>
+  // 밝게/어둡게 버튼: 고른 모드는 이 브라우저에 기억 (localStorage)
+  (() => {
+    const root = document.documentElement;
+    const btns = document.querySelectorAll('[data-theme-set]');
+    function apply(mode) {
+      if (mode === 'dark') root.dataset.theme = 'dark'; else delete root.dataset.theme;
+      btns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeSet === mode)));
+    }
+    apply(root.dataset.theme === 'dark' ? 'dark' : 'light');
+    btns.forEach(b => b.addEventListener('click', () => {
+      apply(b.dataset.themeSet);
+      try { localStorage.setItem('pk-theme', b.dataset.themeSet); } catch (e) {}
+    }));
+  })();
+  </script>
+  {% endif %}
 </body>
 </html>

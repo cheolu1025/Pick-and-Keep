@@ -161,6 +161,37 @@ def index():
                            room=_upload_room())
 
 
+def _period_label(period) -> str:
+    """timedelta → '90일' / '3분' (시연 모드면 분 단위)"""
+    if period.total_seconds() < 86400:
+        return f"{period.total_seconds() / 60:g}분"
+    return f"{period.total_seconds() / 86400:g}일"
+
+
+def _info_values() -> dict:
+    """서비스 소개·개인정보 처리방침에 쓰는 숫자 (.env 설정을 그대로 보여줌)"""
+    return {"hold_period": db.hold_period_label(), "keep_period": _period_label(db.keep_period()),
+            "limit": db.storage_limit(), "daily": db.daily_upload_limit(), "price": vault.price_for(0)}
+
+
+@app.route("/about")
+def about():
+    """첫 화면 아래 링크: 서비스 소개"""
+    return render_template("about.html", **_info_values())
+
+
+@app.route("/faq")
+def faq():
+    """첫 화면 아래 링크: 자주 묻는 질문"""
+    return render_template("faq.html", **_info_values())
+
+
+@app.route("/privacy")
+def privacy():
+    """첫 화면 아래 링크: 개인정보 처리방침"""
+    return render_template("privacy.html", **_info_values())
+
+
 SAMPLE_DIR = os.path.join(app.static_folder, "sample")
 
 

@@ -1,0 +1,6 @@
+{# 서비스 소개 · 자주 묻는 질문 · 개인정보 처리방침 위쪽 탭 (지금 화면은 굵게 + 밑줄) #}
+<nav class="ab-tabs" aria-label="서비스 안내">
+  <a href="{{ url_for('about') }}" {% if request.endpoint == 'about' %}aria-current="page"{% endif %}>서비스 소개</a>
+  <a href="{{ url_for('faq') }}" {% if request.endpoint == 'faq' %}aria-current="page"{% endif %}>자주 묻는 질문</a>
+  <a href="{{ url_for('privacy') }}" {% if request.endpoint == 'privacy' %}aria-current="page"{% endif %}>개인정보 처리방침</a>
+</nav>

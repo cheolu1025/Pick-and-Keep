@@ -1,87 +1,147 @@
 {% extends "base.html" %}
+{% block title %}Pick & Keep{% endblock %}
 {% block body_class %}home{% endblock %}
-{% macro mb(b) %}{{ '%.1f' | format((b or 0) / 1024 / 1024) }}{% endmacro %}
 {% block content %}
-<section class="hm-top">
-  <div>
-    <h1 class="hm-title">찍어 둔 사진은 많아도<br>오래 남길 사진은 몇 장이에요</h1>
-    <p class="hm-sub">AI가 비슷한 사진끼리 묶어 주면, 남길 사진만 골라 보관하세요.</p>
-  </div>
-  {% if home %}{% set pl = home.plan %}
-  <div class="hm-space is-{{ pl.state }}">
-    <span class="hm-space-head"><span>저장 공간</span><a href="/stats">자세히</a></span>
-    <span class="hm-space-top">
-      <span class="hm-space-num">{{ pl.total | size }}<small>/ {{ pl.limit | size }}</small></span>
-      <span class="hm-state">{{ pl.state_text }}</span>
-    </span>
-    <span class="hm-space-bar" aria-hidden="true"><i style="width:{{ '%.1f' | format(pl.keep_pct) }}%"></i><i style="width:{{ '%.1f' | format(pl.hold_pct) }}%"></i></span>
-    <span class="hm-space-legend"><span>평생 보관 {{ pl.keep_count }}장</span><span>보류 {{ pl.hold_count }}장</span>
-      {% if pl.state == 'ok' %}<em>{{ pl.left | size }} 남음</em>{% endif %}</span>
-    {% if pl.message %}<p class="hm-space-msg">{{ pl.message }}</p>{% endif %}
-    {% if pl.state != 'ok' and pl.hold %}<a class="hm-space-act" href="/stats#clean">보류함 정리하기</a>{% endif %}
-  </div>
-  {% endif %}
-</section>
+{% set pl = home.plan if home else none %}
+{% set S = url_for('static', filename='sample/') %}
 
-<form class="hm-drop" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data" id="upload-form"
+<form class="hk-top" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data" id="upload-form"
       data-concurrency="{{ concurrency }}" data-sqs="{{ '1' if use_sqs else '' }}"
       {% if room %}data-room-left="{{ room.left }}" data-room-limit="{{ room.limit }}"{% endif %}>
   <input type="file" id="photos" name="photos" multiple
          accept=".jpg,.jpeg,.png,.heic,.heif,image/jpeg,image/png,image/heic">
-  <div class="hm-drop-text">
-    <h2><span aria-hidden="true">+</span>사진 올리기</h2>
-    <p>JPG, PNG, HEIC · 여러 장 한 번에 · 고르면 바로 분류해요</p>
-    {% if room and room.left <= [20, room.limit // 10] | max %}
-    <p class="hm-room">{% if room.left %}오늘 {{ room.left }}장 더 올릴 수 있어요 (하루 {{ room.limit }}장){% else %}오늘은 하루 {{ room.limit }}장을 다 올렸어요. 내일 다시 올려 주세요.{% endif %}</p>
-    {% endif %}
-    <span class="count" id="count"></span>
-  </div>
-  <div class="actions" id="actions">
-    <label class="btn btn-dark" for="photos" tabindex="0" id="pick">사진 고르기</label>
-    <noscript><button type="submit" class="btn">분류 시작</button></noscript>
+
+  {# 네 모서리 꺾쇠 + 양옆 세로 글씨 (꾸밈) #}
+  <span class="hk-corner tl" aria-hidden="true"></span><span class="hk-corner tr" aria-hidden="true"></span>
+  <span class="hk-corner bl" aria-hidden="true"></span><span class="hk-corner br" aria-hidden="true"></span>
+  <span class="hk-side l" aria-hidden="true">PICK &amp; KEEP — 2026</span>
+  <span class="hk-side r" aria-hidden="true">AI CURATED · YOU KEEP</span>
+
+  <div class="hk-tags" aria-hidden="true">
+    <div class="hk-tag"><span>AI가 비슷한</span><span>사진끼리 묶어요</span></div>
+    <div class="hk-tag r"><span>남길 사진만</span><span>오래 보관해요</span></div>
   </div>
 
-  <!-- 진행률: 분류를 시작하면 버튼 대신 보인다 -->
-  <div class="progress" id="progress" hidden>
-    <div class="progress-head">
-      <strong id="progress-text">분류 준비 중</strong>
-      <span class="progress-pct" id="progress-pct">0%</span>
+  <div class="hk-hero">
+    <h1 class="hk-word"><span>Pick</span><span class="sr-only"> &amp; </span><span>Keep</span></h1>
+    {# 가운데 사진 카드 = 사진 올리기 버튼 (누르면 사진 고르는 창이 열림) #}
+    <figure class="hk-stack">
+      <i style="background-image:url({{ S }}bw/sample_06.jpg)"></i>
+      <i style="background-image:url({{ S }}bw/sample_01.jpg)"></i>
+      <label class="hk-card" for="photos" id="pick" tabindex="0">
+        <img src="{{ S }}warm/sample_01.jpg" alt="">
+        <em aria-hidden="true">↗</em>
+        <b>사진 올리기</b>
+      </label>
+      <figcaption><i>Fig. 01</i> — 방금 올린 한 장</figcaption>
+    </figure>
+  </div>
+
+  <div class="hk-under">
+    <div class="hk-intro">
+      <div id="actions"><p class="hk-pick">↗ 사진 고르기</p></div>
+      <p>여러 장을 한 번에 올리면 AI가 사람·음식·풍경처럼 묶어 줘요. 묶음마다 평생 보관할지, 보류할지 정하면 끝이에요.</p>
+      {% if room and room.left <= [20, room.limit // 10] | max %}
+      <p class="hm-room">{% if room.left %}오늘 {{ room.left }}장 더 올릴 수 있어요 (하루 {{ room.limit }}장){% else %}오늘은 하루 {{ room.limit }}장을 다 올렸어요. 내일 다시 올려 주세요.{% endif %}</p>
+      {% endif %}
+      <span class="count" id="count"></span>
+      <noscript><button type="submit" class="btn">분류 시작</button></noscript>
     </div>
-    <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
-      <div class="progress-bar" id="progress-bar"></div>
+
+    <div class="hk-mid">
+      {# 평소에는 저장 공간 막대, 사진을 올리는 동안에는 진행률 #}
+      {% if pl %}
+      {% set used = pl.total / (pl.limit or 1) * 100 %}
+      <div class="hk-meter is-{{ pl.state }}" id="meter">
+        <div class="hk-meter-head"><span>무료 저장 공간</span>
+          <span><b>{% if pl.total and used < 1 %}1% 미만{% else %}{{ '%d' | format(used + 0.5) }}%{% endif %}</b> · {{ pl.total | size }} 사용</span></div>
+        <div class="hk-meter-line" aria-hidden="true">
+          <i style="width:{{ '%.1f' | format(pl.keep_pct) }}%"></i><i style="width:{{ '%.1f' | format(pl.hold_pct) }}%"></i><span class="knob"></span>
+        </div>
+        <div class="hk-meter-foot"><span>0</span>
+          <span class="lg"><span class="k">평생 보관 {{ pl.keep | size }}</span><span class="h">보류 {{ pl.hold | size }}</span></span>
+          <span>{{ pl.limit | size }}</span></div>
+      </div>
+      {% endif %}
+      <div class="progress" id="progress" hidden>
+        <div class="progress-head">
+          <strong id="progress-text">분류 준비 중</strong>
+          <span class="progress-pct" id="progress-pct">0%</span>
+        </div>
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
+          <div class="progress-bar" id="progress-bar"></div>
+        </div>
+        <p class="progress-file" id="progress-file"></p>
+      </div>
     </div>
-    <p class="progress-file" id="progress-file"></p>
+
+    <div class="hk-recent">
+      {% if home and home.recent %}
+      <span>최근 평생 보관한 사진</span>
+      <a class="hk-av" href="/keep">{% for p in home.recent %}<img src="{{ p.url }}" alt="" loading="lazy">{% endfor %}
+        {% if home.keep > home.recent|length %}<b>+{{ home.keep - home.recent|length }}</b>{% endif %}</a>
+      {% else %}
+      <span>평생 보관하면 여기에 모여요</span>
+      <span class="hk-av">{% for p in film[:3] %}<img src="{{ p.url }}" alt="">{% endfor %}</span>
+      {% endif %}
+    </div>
   </div>
 </form>
 
 {% if banner %}<a class="hm-banner" href="/hold?old=1">{{ banner }}<span>보러 가기</span></a>{% endif %}
 
-{% if home and home.bundles %}
-<div class="hm-sec">
-  <h2>평생 보관한 사진 묶음<small>{{ home.bundles|length }}개</small></h2>
-  <a href="/keep">보관함 전체 보기</a>
-</div>
-<section class="hm-bundles">
-  {% for b in home.bundles %}
-  <a class="hm-bundle" href="/keep#g-{{ b.key }}">
-    <span class="hm-mosaic{% if b.thumbs|length < 3 %} n{{ b.thumbs|length }}{% endif %}">
-      {% for p in b.thumbs %}<img src="{{ p.url }}" alt="" loading="lazy">{% endfor %}
-      <span class="hm-n">{{ b.count }}장</span>
-    </span>
-    <h3>{{ b.name }}</h3>
-    <span class="hm-meta"><span>평생 보관 {{ b.count }}</span>{% if b.hold %}<b>보류 {{ b.hold }}</b>{% endif %}</span>
+<section class="hk-cards">
+  <div class="hk-c hk-how" id="how">
+    <div class="ph"><img src="{{ S }}warm/sample_05.jpg" alt="" loading="lazy"><i aria-hidden="true">✦</i></div>
+    <ol>
+      <li><span>01/</span><span>사진 여러 장 고르기</span></li>
+      <li><span>02/</span><span>AI가 묶음으로 나누기</span></li>
+      <li><span>03/</span><span>평생 보관 · 보류 · 안 함</span></li>
+    </ol>
+  </div>
+
+  <a class="hk-c hk-space{% if pl %} is-{{ pl.state }}{% endif %}" href="/stats" style="background-image:url({{ url_for('static', filename='home/cherry.jpg') }})">
+    <span class="lbl">저장 공간</span><span class="lm"><span>확보 용량</span><b aria-hidden="true">↗</b></span>
+    {% if pl %}
+    {% set used = pl.total / (pl.limit or 1) * 100 %}
+    <span class="gauge" aria-hidden="true"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.6"/>
+      <circle class="arc" cx="50" cy="50" r="46" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="{{ '%.1f' | format(289 * (1 - ([used, 100] | min) / 100)) }}"/></svg></span>
+    <span class="gauge-t"><b>{% if pl.total and used < 1 %}&lt;1%{% else %}{{ '%d' | format(used + 0.5) }}%{% endif %}</b>
+      <span>무료 {{ pl.limit | size }} 중<br>{{ pl.total | size }} 사용</span></span>
+    <span class="s1">평생 보관<br>{{ pl.keep | size }}</span><span class="s2">보류<br>{{ pl.hold | size }}</span>
+    <span class="cap">{% if pl.state == 'over' %}무료 한도를 <b>{{ pl.over_bytes | size }}</b> 넘었어요{% elif pl.state == 'near' %}거의 가득 찼어요 · <b>{{ pl.left | size }}</b> 남음{% elif pl.total %}폰에서 <b>{{ pl.total | size }}</b>를 비울 수 있어요{% else %}사진을 보관하면 폰 용량을 비울 수 있어요{% endif %}</span>
+    {% else %}
+    <span class="cap">저장 공간 정보를 불러오지 못했어요</span>
+    {% endif %}
   </a>
-  {% endfor %}
+
+  <div class="hk-c hk-box">
+    <a class="it" href="/keep">
+      <img src="{{ home.recent[0].url if home and home.recent else S ~ 'bw/sample_03.jpg' }}" alt="" loading="lazy">
+      <span><b>평생 보관함//</b>
+        {% if home %}<span>오래 남길 사진 {{ home.keep }}장.<br>
+        {% if home.bundles %}{{ (home.bundles[:3] | map(attribute='name') | join(', ')) }} {{ home.bundles|length }}개 묶음{% else %}사진을 올려서 골라 보세요{% endif %}</span>
+        {% else %}<span>오래 남길 사진을 모아 두는 곳</span>{% endif %}</span>
+    </a>
+    <a class="it" href="/hold">
+      <img src="{{ home.hold_thumb if home and home.hold_thumb else S ~ 'warm/sample_06.jpg' }}" alt="" loading="lazy">
+      <span><b>보류함</b>
+        {% if home %}<span>고민 중인 사진 {{ home.hold }}장.<br>{{ home.hold_period }} 동안 안 보면 다시 물어봐요</span>
+        {% else %}<span>고민 중인 사진을 잠시 두는 곳</span>{% endif %}</span>
+    </a>
+  </div>
 </section>
-{% elif film %}
-<div class="hm-sec">
-  <h2>평생 보관한 사진 묶음</h2>
-</div>
-<section class="hm-empty">
-  <div class="hm-strip" aria-hidden="true">{% for p in film %}<img src="{{ p.url }}" alt="">{% endfor %}</div>
-  <p>사진을 올려서 평생 보관하면, 여기에 강아지·음식·풍경처럼 묶여서 보여요.</p>
-</section>
-{% endif %}
+
+<footer class="hk-foot">
+  <span class="hk-foot-line" aria-hidden="true"><i>✦</i></span>
+  <div class="hk-foot-row">
+    <nav aria-label="안내">
+      <a href="{{ url_for('about') }}">서비스 소개</a>
+      <a href="{{ url_for('faq') }}">자주 묻는 질문</a>
+      <a href="{{ url_for('privacy') }}">개인정보 처리방침</a>
+    </nav>
+  </div>
+</footer>
 
 <script>
 (() => {
@@ -89,13 +149,21 @@
   const form = document.getElementById('upload-form');
   const input = document.getElementById('photos');
   const count = document.getElementById('count');
-  const btn = document.getElementById('actions');  // 사진 고르기 버튼
+  const btn = document.getElementById('actions');  // "사진 고르기" 설명 제목
+  const meter = document.getElementById('meter');  // 저장 공간 막대 (올리는 동안은 진행률로 바뀜)
   const box = document.getElementById('progress');
   const bar = document.getElementById('progress-bar');
   const track = document.getElementById('progress-track');
   const text = document.getElementById('progress-text');
   const pctEl = document.getElementById('progress-pct');
   const fileEl = document.getElementById('progress-file');
+
+  function busy(on) {
+    form.classList.toggle('is-busy', on);   // 올리는 동안 사진 카드는 눌리지 않게
+    box.hidden = !on;
+    if (meter) meter.hidden = on;
+    input.disabled = on;
+  }
 
   input.addEventListener('change', () => {
     count.textContent = input.files.length ? `${input.files.length}장 선택됨` : '';
@@ -106,10 +174,10 @@
     if (input.files.length) form.requestSubmit();
   });
 
-  // 키보드로도 "사진 고르기"를 누를 수 있게 (label은 Enter로 안 열림)
-  document.getElementById('pick').addEventListener('keydown', e => {
+  // 키보드로도 사진 카드를 누를 수 있게 (label은 Enter로 안 열림)
+  document.querySelectorAll('label[for="photos"]').forEach(el => el.addEventListener('keydown', e => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
-  });
+  }));
 
   // 진행률에 따라 빨강(0~32%) → 주황(33~65%) → 초록(66~100%)
   function setProgress(done, total, name) {
@@ -148,9 +216,7 @@
       if (ok.length > left) { limited = ok.length - left; ok = ok.slice(0, left); }
     }
 
-    btn.hidden = true;
-    box.hidden = false;
-    input.disabled = true;
+    busy(true);
     setProgress(0, ok.length, ok[0] && ok[0].name);
 
     try {
@@ -196,6 +262,7 @@
     } catch (err) {
       text.textContent = '연결이 끊겼어요. 서버가 켜져 있는지 확인하고 다시 시도해 주세요.';
       bar.dataset.stage = 'red';
+      form.classList.remove('is-busy');
       input.disabled = false;
       btn.hidden = false;
       console.error(err);
