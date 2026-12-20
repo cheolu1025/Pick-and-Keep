@@ -528,6 +528,16 @@ def vault_list():
                            only_old=only_old, period=db.hold_period_label())
 
 
+@app.route("/search")
+def search_view():
+    """AI로 사진 찾기: 업로드 때 Rekognition이 붙인 라벨(바다, 강아지 …)로 내 사진을 찾는다 (B)"""
+    if (r := _need_vault()):
+        return r
+    q = request.args.get("q", "").strip()[:30]
+    photos = vault.search(q) if q else []
+    return render_template("search.html", q=q, photos=photos, suggestions=vault.search_suggestions(8))
+
+
 @app.route("/photo/<int:photo_id>")
 def photo_view(photo_id):
     """사진 크게 보기. 여기서만 열람 시각이 기록된다 (보류함 알림 기간이 다시 시작됨)"""

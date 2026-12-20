@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{% if q %}'{{ q }}' 찾기{% else %}AI로 사진 찾기{% endif %} · Pick & Keep{% endblock %}
+{% block body_class %}home sub{% endblock %}
+{% block content %}
+<header class="hk-page">
+  <p class="hk-page-en" aria-hidden="true">Find</p>
+  <div class="hk-page-text">
+    <h1 class="page-title">AI로 사진 찾기</h1>
+    <p class="page-sub">사진을 올릴 때 AI가 알아본 것(바다, 강아지, 케이크 …)으로 내 평생 보관함과 보류함에서 찾아요.</p>
+  </div>
+  {% if q %}<p class="hk-page-sum"><b>{{ photos|length }}</b>장<span>'{{ q }}'</span></p>{% endif %}
+</header>
+
+<form class="sr-form" action="{{ url_for('search_view') }}" method="get" role="search">
+  <label class="sr-box"><span aria-hidden="true">⌕</span>
+    <input type="search" name="q" value="{{ q }}" placeholder="바다, 강아지, 노을, 케이크 …" maxlength="30" aria-label="찾을 말" {% if not q %}autofocus{% endif %}>
+  </label>
+  <button class="btn btn-dark" type="submit">찾기</button>
+</form>
+{% if suggestions %}
+<p class="sr-sug"><span>내 사진에 많은 것</span>{% for s in suggestions %}<a href="{{ url_for('search_view', q=s) }}"{% if s == q %} aria-current="true"{% endif %}>{{ s }}</a>{% endfor %}</p>
+{% endif %}
+
+{% if q %}
+  {% if photos %}
+  <section class="group sr-result">
+    <div class="grid">
+      {% for p in photos %}
+      <article class="card vault-card">
+        <a href="/photo/{{ p.id }}" class="vault-thumb"><img src="{{ p.url }}" alt="{{ p.filename }}" loading="lazy"></a>
+        <p class="name" title="{{ p.filename }}">{{ p.filename }}</p>
+        <div class="info">
+          <span class="sr-match">{{ p.match }}{% if p.confidence %} {{ p.confidence }}%{% endif %}</span>
+          <span>{{ p.folder_name }} · {{ p.date }}</span>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% else %}
+  <div class="empty">
+    <p>'{{ q }}' 사진을 찾지 못했어요.<br>
+      <small>AI가 알아보는 건 사물·동물·음식·장면이에요. 사람 이름이나 장소 이름(예: 제주도)으로는 찾을 수 없어요.</small></p>
+  </div>
+  {% endif %}
+{% endif %}
+{% endblock %}
