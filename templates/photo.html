@@ -2,7 +2,8 @@
 {% block title %}{{ p.filename }} · Pick & Keep{% endblock %}
 {% block body_class %}home sub{% endblock %}
 {% block content %}
-<p class="back"><a href="/{{ p.folder }}?group={{ p.group }}#photo-{{ p.id }}">← {{ folder_name }}</a></p>
+{% set from_q = request.args.get('q', '')[:30] %}{# 찾기 화면에서 열었으면 찾기 화면으로 돌아가기 #}
+<p class="back">{% if from_q %}<a href="{{ url_for('search_view', q=from_q) }}#photo-{{ p.id }}">← '{{ from_q }}' 찾기</a>{% else %}<a href="/{{ p.folder }}?group={{ p.group }}#photo-{{ p.id }}">← {{ folder_name }}</a>{% endif %}</p>
 <figure class="photo-big">
   <img src="{{ p.url }}" alt="{{ p.filename }}">
 </figure>
@@ -23,7 +24,8 @@
     {% if p.remain %}<div><dt>다음 확인까지</dt><dd>{{ p.remain.text }} <span class="muted">(방금 봐서 {{ period }}로 다시 시작)</span></dd></div>{% endif %}
   </dl>
   {% if p.labels %}
-  <p class="photo-labels">{% for l in p.labels[:8] %}<span>{{ l.name }} {{ l.confidence|round|int }}%</span>{% endfor %}</p>
+  {# AI가 알아본 것: 한국어 이름으로, 누르면 그 말로 내 사진 찾기 #}
+  <p class="photo-labels">{% for l in p.labels[:8] %}<a href="{{ url_for('search_view', q=l.ko) }}" title="{{ l.name }}">{{ l.ko }} {{ l.confidence|round|int }}%</a>{% endfor %}</p>
   {% endif %}
   <div class="photo-actions">
     <a class="btn" href="/photo/{{ p.id }}/download">내려받기</a>

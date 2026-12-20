@@ -1024,3 +1024,48 @@ body.picking .debug { margin-top: 30px; }
   .hk-stack:hover, .hk-top.is-busy .hk-stack { animation-play-state: running, paused; }
   .hk-top.is-busy .hk-card em { animation-play-state: paused; }
 }
+
+/* =====================================================================
+   AI로 사진 찾기 (B) — 첫 화면 왼쪽 카드 + 찾기 화면(/search)
+   ===================================================================== */
+.hk-find { display: flex; flex-direction: column; }
+.hk-find-top { margin: 0; display: flex; align-items: center; gap: 8px; font-size: .86rem; color: var(--muted); }
+.hk-find-top i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: .8rem;
+  background: var(--hk-btn); color: var(--hk-btx); }
+.hk-find-box { display: flex; align-items: center; gap: 8px; margin: 14px 0 10px; padding: 6px 6px 6px 16px; border-radius: 999px;
+  background: var(--hk-sf2); border: 1px solid var(--line); }
+.hk-find-box:focus-within { border-color: var(--hk-ac); }
+.hk-find-box > span { color: var(--muted); }
+.hk-find-box input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: .95rem; color: var(--ink); outline: 0; padding: 6px 0; }
+.hk-find-box input::-webkit-search-cancel-button { display: none; }
+.hk-find-box button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--hk-btn); color: var(--hk-btx); cursor: pointer; flex: none; }
+.hk-find-sug, .sr-sug { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.hk-find-sug a, .sr-sug a { font-size: .78rem; border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; text-decoration: none; color: var(--ink); }
+.hk-find-sug a:hover, .sr-sug a:hover, .sr-sug a[aria-current] { border-color: var(--hk-ac); color: var(--hk-ac); }
+.hk-find-pre { display: block; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); text-decoration: none; color: inherit; font-size: .86rem; }
+.hk-find-pre b { font-family: "Fraunces", var(--serif); font-style: italic; font-weight: 700; font-size: 1.2rem; }
+.hk-find-pre .th { display: flex; gap: 6px; margin-top: 10px; }
+.hk-find-pre img, .hk-find-pre em { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; }
+.hk-find-pre em { display: grid; place-items: center; font-style: normal; font-size: .78rem; background: var(--hk-sf2); border: 1px solid var(--line); }
+.hk-find-pre:hover b { color: var(--hk-ac); }
+.hk-find-note { margin: auto 0 0; padding-top: 14px; font-size: .74rem; color: var(--muted); }
+
+.sr-form { display: flex; gap: 10px; align-items: center; max-width: 680px; margin: 0 0 12px; }
+.sr-box { flex: 1; display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-radius: 999px; background: var(--hk-sf); border: 1px solid var(--line); }
+.sr-box:focus-within { border-color: var(--hk-ac); }
+.sr-box span { color: var(--muted); }
+.sr-box input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: 1rem; color: var(--ink); outline: 0; }
+.sr-sug { align-items: center; margin-bottom: 8px; }
+.sr-sug > span { font-size: .8rem; color: var(--muted); margin-right: 4px; }
+.sr-match { color: var(--hk-ac); font-weight: 600; }
+body.sub .sr-result .card .info { flex-direction: column; align-items: flex-start; }
+body.sub .empty small { display: block; margin-top: 8px; color: var(--muted); }
+@media (max-width: 760px) { .sr-form { flex-direction: column; align-items: stretch; } }
+
+/* 안내 화면 본문의 링크는 링크로 보이게 (전체 a는 색을 물려받아 글자처럼 보임) */
+.ab p a, .ab li a, .ab td a { color: var(--hk-ac, var(--hold)); text-decoration: underline; text-underline-offset: 3px; word-break: break-all; }
+.photo-labels a { text-decoration: none; color: inherit; }
+body.sub .photo-labels a { background: var(--hk-sf2); border-radius: 999px; padding: 3px 10px; }
+.photo-labels a:hover { color: var(--hk-ac); }
+/* 추천 검색어 앞의 # (글자는 화면에만, 검색어에는 안 들어감) */
+.hk-find-sug a::before, .sr-sug a::before { content: "#"; margin-right: 1px; opacity: .45; }

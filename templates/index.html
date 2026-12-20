@@ -91,31 +91,24 @@
 {% if banner %}<a class="hm-banner" href="/hold?old=1">{{ banner }}<span>보러 가기</span></a>{% endif %}
 
 <section class="hk-cards">
-  {# 왼쪽 카드: 처음에는 쓰는 순서 안내, 사진을 올린 뒤에는 '골라낸 결과' (올린 수 → 남긴 수 → 덜어낸 용량).
-     올린 기록보다 보관한 사진이 많으면(기록을 남기기 전 사진) 숫자가 맞지 않으니 안내를 그대로 둔다 #}
-  {% set kept = (home.keep + home.hold) if home else 0 %}
-  {% set picked = pl and pl.uploaded_count and pl.uploaded_count >= kept %}
-  <div class="hk-c hk-how{% if picked %} is-result{% endif %}" id="how">
-    <div class="ph">
-      {% if picked and home.recent %}<img src="{{ (home.recent[1] if home.recent|length > 1 else home.recent[0]).url }}" alt="" loading="lazy">
-      {% elif picked and home.hold_thumb %}<img src="{{ home.hold_thumb }}" alt="" loading="lazy">
-      {% else %}<img src="{{ S }}warm/sample_05.jpg" alt="" loading="lazy">{% endif %}
-      <i aria-hidden="true">✦</i>
-      <span class="cap">{% if not picked %}이렇게 써요{% elif not kept %}올린 {{ pl.uploaded_count }}장 중 아직 남긴 사진이 없어요{% elif kept < pl.uploaded_count %}올린 {{ pl.uploaded_count }}장 중 {{ kept }}장만 남겼어요{% else %}올린 {{ kept }}장을 모두 남겼어요{% endif %}</span>
-    </div>
-    {% if picked %}
-    <ol>
-      <li><span>01/ 올린 사진</span><b>{{ pl.uploaded_count }}<small>장</small></b></li>
-      <li><a href="/keep"><span>02/ 남긴 사진</span><b>{{ kept }}<small>장</small></b></a></li>
-      <li><a href="/stats"><span>03/ 덜어낸 용량</span><b>{{ pl.saved_by_picking | size }}</b></a></li>
-    </ol>
-    {% else %}
-    <ol>
-      <li><span>01/</span><span>사진 여러 장 고르기</span></li>
-      <li><span>02/</span><span>AI가 묶음으로 나누기</span></li>
-      <li><span>03/</span><span>평생 보관 · 보류 · 안 함</span></li>
-    </ol>
+  {# 왼쪽 카드: AI로 사진 찾기 (B). 업로드 때 AI가 붙인 라벨로 내 사진을 찾는다.
+     추천 말은 내 사진에 많이 붙은 라벨, 사진이 없으면 예시 말 #}
+  {% set sc = home.search if home else {"words": ["바다", "강아지", "노을", "음식"], "q": none, "count": 0, "thumbs": []} %}
+  <div class="hk-c hk-find" id="find">
+    <p class="hk-find-top"><i aria-hidden="true">✦</i>AI로 사진 찾기</p>
+    <form class="hk-find-box" action="{{ url_for('search_view') }}" method="get" role="search">
+      <span aria-hidden="true">⌕</span>
+      <input type="search" name="q" placeholder="바다, 강아지, 노을 …" maxlength="30" aria-label="찾을 말">
+      <button type="submit" aria-label="찾기">↗</button>
+    </form>
+    <p class="hk-find-sug">{% for w in sc.words %}<a href="{{ url_for('search_view', q=w) }}">{{ w }}</a>{% endfor %}</p>
+    {% if sc.q %}
+    <a class="hk-find-pre" href="{{ url_for('search_view', q=sc.q) }}">
+      <span>'{{ sc.q }}' 사진 <b>{{ sc.count }}</b>장</span>
+      <span class="th">{% for t in sc.thumbs %}<img src="{{ t.url }}" alt="" loading="lazy">{% endfor %}{% if sc.count > sc.thumbs|length %}<em>+{{ sc.count - sc.thumbs|length }}</em>{% endif %}</span>
+    </a>
     {% endif %}
+    <p class="hk-find-note">태그를 직접 달지 않아도, 사진을 올릴 때 AI가 알아본 것으로 찾아 줘요.</p>
   </div>
 
   <a class="hk-c hk-space{% if pl %} is-{{ pl.state }}{% endif %}" href="/stats" style="background-image:url({{ url_for('static', filename='home/cherry.jpg') }})">

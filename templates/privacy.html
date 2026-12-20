@@ -63,6 +63,9 @@
       <tr><th>거부 방법과 효과</th><td>국외 이전을 원하지 않으면 가입하지 않거나 탈퇴하면 됩니다. 사진 저장과 분류가 모두 AWS에서 이루어지므로, 거부하면 서비스를 이용할 수 없습니다.</td></tr>
     </tbody>
   </table>
+  <p><b>AI 분류에 보낸 사진의 AWS 서비스 개선 이용</b>: AI 분류를 위해 Amazon Rekognition에 보낸 사진은 AWS가 자기 서비스를 개선하는 데(오류 수정, 성능 평가, AI 모델 학습 등) 보관하고 이용할 수 있으며, 이때 사진이 서비스를 쓰는 지역이 아닌 다른 AWS 리전에 보관될 수 있습니다.
+    AWS는 이 이용을 거부(opt-out)하는 설정을 제공하지만, 이 서비스는 수업 실습용 AWS 계정으로 운영되어 이 설정을 하지 않았습니다. 이 이용을 원하지 않으면 사진을 올리지 말아 주세요.
+    자세한 내용은 <a href="https://docs.aws.amazon.com/rekognition/latest/dg/security-data-encryption.html" rel="noopener">AWS 안내(영문)</a>에서 볼 수 있습니다.</p>
 
   <h2 id="p6">6. 개인정보의 파기 절차 및 방법</h2>
   <ul>
@@ -87,7 +90,7 @@
     <li><b>접근 제한</b>: 모든 화면은 로그인해야 쓸 수 있고, 다른 사람의 사진은 볼 수 없도록 사진마다 주인을 확인합니다.</li>
     <li><b>저장소 보호</b>: 사진 저장소는 공개하지 않으며, 사진은 일정 시간(1시간)이 지나면 만료되는 임시 주소로만 보여 줍니다.</li>
     <li><b>과도한 요청 차단</b>: 로그인·가입 시도 횟수를 제한해서 비밀번호를 마구 넣어 보는 공격을 막습니다.</li>
-    <li><b>관리 권한 최소화</b>: 서버와 저장소에는 운영자 두 사람만 접근할 수 있습니다.</li>
+    <li><b>관리 권한 최소화</b>: 서버와 저장소는 운영자 한 사람의 AWS 계정에서 운영하며, 그 운영자만 접근할 수 있습니다.</li>
   </ul>
 
   <h2 id="p9">9. 쿠키의 설치·운영 및 거부</h2>
@@ -101,7 +104,7 @@
   <table class="ab-table">
     <tbody>
       <tr><th>개인정보 보호책임자</th><td>Pick &amp; Keep 운영팀</td></tr>
-      <tr><th>문의 방법</th><td><a href="https://github.com/cheolu1025/Pick-and-Keep/issues" rel="noopener">프로젝트 GitHub 저장소의 Issues</a> (공개 게시판이므로 비밀번호 등 개인정보는 적지 마세요)</td></tr>
+      <tr><th>문의 방법</th><td>프로젝트 GitHub 저장소의 Issues<br><a href="https://github.com/cheolu1025/Pick-and-Keep/issues" target="_blank" rel="noopener">github.com/cheolu1025/Pick-and-Keep/issues</a><br>(공개 게시판이므로 비밀번호 등 개인정보는 적지 마세요)</td></tr>
     </tbody>
   </table>
 

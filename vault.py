@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 import aws_utils
 import classify
 import db
+import search_terms
 import storage
 
 KST = timezone(timedelta(hours=9))
@@ -99,6 +100,119 @@ def list_photos(folder: str) -> list[dict]:
     return photos
 
 
+# ---------------- AI로 사진 찾기 ----------------
+SEARCH_MIN_CONF = 75      # 이보다 확신이 낮은 라벨로는 찾지 않는다 (엉뚱한 사진 방지)
+
+
+def _group_keys_for(q: str) -> set[str]:
+    """검색어가 묶음 이름이면 그 묶음 키 (음식 → food, 풍경·자연·자연·풍경 → nature)"""
+    q = search_terms.normalize(q)
+    if not q:
+        return set()
+    keys = set()
+    for key, name in GROUP_NAME.items():
+        parts = {name.lower(), *name.lower().replace("·", " ").split()}
+        if q in parts or q == key:
+            keys.add(key)
+    return keys
+
+
+def _hit(p: dict, q: str) -> tuple[bool, dict | None]:
+    """사진 한 장이 검색어 하나와 맞는지. (맞음, 가장 확신 높은 라벨 또는 None=묶음으로 맞음)"""
+    wanted = search_terms.labels_for(q)
+    best = None
+    for l in p.get("labels") or []:
+        if l.get("name", "").lower() in wanted and l.get("confidence", 0) >= SEARCH_MIN_CONF:
+            if best is None or l["confidence"] > best["confidence"]:
+                best = l
+    if best:
+        return True, best
+    return group_of(p) in _group_keys_for(q), None
+
+
+def _terms(q: str) -> list[str]:
+    """'바다 노을'처럼 띄어 쓴 여러 말은 따로 찾아서 모두 맞는 사진만 (사전에 있는 '인물 사진'은 한 말)"""
+    q = search_terms.normalize(q)
+    if not q:
+        return []
+    return [q] if q in search_terms.KO or " " not in q else q.split()
+
+
+def _match(photos: list[dict], q: str) -> list[dict]:
+    """photos 중 AI 라벨이나 묶음 이름이 검색어와 맞는 사진 (확신 높은 순 → 최근 순).
+    각 사진에 match(한국어 이름)와 confidence를 붙인다. 주소(url)는 아직 안 만듦."""
+    terms = _terms(q)
+    if not terms:
+        return []
+    found = []
+    for p in photos:
+        names, confs = [], []
+        for t in terms:
+            ok, best = _hit(p, t)
+            if not ok:
+                break
+            if best:   # 사전에 있는 말로 찾았으면 그 말 그대로 (풍경 → '풍경'), 아니면 라벨의 한국어 이름
+                names.append(t if t in search_terms.KO else search_terms.ko_name(best["name"]))
+                confs.append(best["confidence"])
+            else:
+                names.append(GROUP_NAME[group_of(p)])
+        else:
+            p["folder_name"] = FOLDER_NAME.get(p.get("folder"), "")
+            p["match"] = " · ".join(dict.fromkeys(names))
+            p["confidence"] = round(min(confs)) if len(confs) == len(terms) else None
+            found.append(p)
+    found.sort(key=lambda p: p.get("uploaded_at") or "", reverse=True)   # 같은 확신이면 최근 사진 먼저
+    found.sort(key=lambda p: -(p["confidence"] or 0))
+    return found
+
+
+def _my_photos() -> list[dict]:
+    return db.get_photos("keep", current_uid()) + db.get_photos("hold", current_uid())
+
+
+def search(q: str) -> list[dict]:
+    """내 평생 보관함·보류함에서 검색어(바다, 강아지 …)가 보이는 사진"""
+    found = _match(_my_photos(), (q or "").strip())
+    for p in found:
+        p["url"] = aws_utils.get_thumb_url(p)
+        p["date"] = kst_date(p.get("uploaded_at"))
+    return found
+
+
+# 너무 넓은 말(묶음 이름과 같은 말)보다 구체적인 말을 먼저 추천
+_BROAD = {"사람", "자연", "풍경", "동물", "음식", "실내", "물건", "도시", "건물", "얼굴", "물", "반려동물", "식물", "문서", "글자"}
+
+
+def _suggest(photos: list[dict], n: int) -> list[str]:
+    """내 사진에 가장 많이 붙은 라벨의 한국어 이름 (사전에 있는 것만, 확신 85% 이상)"""
+    count = {}
+    for p in photos:
+        names = {search_terms.EN_TO_KO.get(l.get("name", "").lower())
+                 for l in p.get("labels") or [] if l.get("confidence", 0) >= 85}
+        for name in names - {None}:
+            count[name] = count.get(name, 0) + 1
+    return sorted(count, key=lambda k: (k in _BROAD, -count[k]))[:n]
+
+
+def search_suggestions(n: int = 8) -> list[str]:
+    try:
+        return _suggest(_my_photos(), n)
+    except Exception:
+        return []
+
+
+def search_card(photos: list[dict], n_thumbs: int = 4) -> dict:
+    """첫 화면 왼쪽 'AI로 사진 찾기' 카드: 추천 말 + 첫 번째 말로 찾은 사진 미리보기"""
+    words = _suggest(photos, 6)
+    card = {"words": words or ["바다", "강아지", "노을", "음식"], "q": None, "count": 0, "thumbs": []}
+    if words:
+        found = _match([dict(p) for p in photos], words[0])
+        card.update(q=words[0], count=len(found))
+        for p in found[:n_thumbs]:
+            card["thumbs"].append({"id": p["id"], "url": aws_utils.get_thumb_url(p)})
+    return card
+
+
 def open_photo(photo_id: int) -> dict | None:
     """크게 보기용 사진 한 장. 여기서만 열람 시각이 기록된다."""
     p = db.get_photo(photo_id, current_uid())
@@ -110,6 +224,8 @@ def open_photo(photo_id: int) -> dict | None:
     p["date"] = kst_date(p.get("uploaded_at"))
     p["viewed"] = kst_date(p.get("last_viewed"))
     p["labels"] = sorted(p.get("labels") or [], key=lambda l: -l.get("confidence", 0))
+    for l in p["labels"]:                     # 화면에는 한국어 이름 (누르면 그 말로 찾기)
+        l["ko"] = search_terms.ko_name(l.get("name", ""))
     if p["folder"] == "hold":
         p["remain"] = _remaining(p)
     p["group"] = group_of(p)
@@ -213,6 +329,7 @@ def home_summary(thumbs: int = 3) -> dict | None:
         "hold_thumb": hold_pick[0]["url"] if hold_pick else None,
         "hold_period": db.hold_period_label(),
         "plan": plan(current_uid()),
+        "search": search_card(keep + hold),
     }
 
 
