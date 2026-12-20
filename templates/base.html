@@ -31,11 +31,14 @@
         <a href="/" {% if request.path == '/' %}aria-current="page"{% endif %}>홈</a>
         <a href="/keep" {% if request.path == '/keep' %}aria-current="page"{% endif %}>평생 보관함</a>
         <a href="/hold" {% if request.path == '/hold' %}aria-current="page"{% endif %}>보류함</a>
-        <a href="/search" {% if request.path == '/search' %}aria-current="page"{% endif %}>찾기</a>
         <a href="/stats" {% if request.path == '/stats' %}aria-current="page"{% endif %}>확보 용량</a>
         <a href="/trash" {% if request.path == '/trash' %}aria-current="page"{% endif %}>휴지통</a>
       </span>
       {% if new_look %}
+      {# 사진 검색: 메뉴 대신 밝기 버튼 옆 돋보기 #}
+      <a class="hk-find-btn" href="{{ url_for('search_view') }}" title="사진 검색" aria-label="사진 검색" {% if request.path == '/search' %}aria-current="page"{% endif %}>
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </a>
       <span class="hk-mode" role="group" aria-label="화면 밝기">
         <button type="button" data-theme-set="light" aria-pressed="true" title="밝게">☀<span class="sr-only">밝게</span></button>
         <button type="button" data-theme-set="dark" aria-pressed="false" title="어둡게">☾<span class="sr-only">어둡게</span></button>

@@ -1069,3 +1069,11 @@ body.sub .photo-labels a { background: var(--hk-sf2); border-radius: 999px; padd
 .photo-labels a:hover { color: var(--hk-ac); }
 /* 추천 검색어 앞의 # (글자는 화면에만, 검색어에는 안 들어감) */
 .hk-find-sug a::before, .sr-sug a::before { content: "#"; margin-right: 1px; opacity: .45; }
+/* 사진 검색 돋보기 버튼 (밝기 버튼 옆) */
+.hk-find-btn { margin-left: auto; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 16px; background: var(--hk-sf); color: var(--muted); text-decoration: none; }
+.hk-find-btn:hover { color: var(--ink); }
+body.home .nav .hk-find-btn[aria-current="page"] { background: var(--hk-btn); color: var(--hk-btx); }
+.hk-find-btn + .hk-mode { margin-left: 0; }
+.hk-find-top i svg { display: block; }
+.hk-find-top { color: var(--ink); font-size: .95rem; font-weight: 600; }
+.hk-find-lead { margin: 2px 0 0 36px; font-size: .8rem; color: var(--muted); }
