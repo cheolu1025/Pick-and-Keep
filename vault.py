@@ -117,29 +117,50 @@ def _group_keys_for(q: str) -> set[str]:
     return keys
 
 
+def _hit(p: dict, q: str) -> tuple[bool, dict | None]:
+    """사진 한 장이 검색어 하나와 맞는지. (맞음, 가장 확신 높은 라벨 또는 None=묶음으로 맞음)"""
+    wanted = search_terms.labels_for(q)
+    best = None
+    for l in p.get("labels") or []:
+        if l.get("name", "").lower() in wanted and l.get("confidence", 0) >= SEARCH_MIN_CONF:
+            if best is None or l["confidence"] > best["confidence"]:
+                best = l
+    if best:
+        return True, best
+    return group_of(p) in _group_keys_for(q), None
+
+
+def _terms(q: str) -> list[str]:
+    """'바다 노을'처럼 띄어 쓴 여러 말은 따로 찾아서 모두 맞는 사진만 (사전에 있는 '인물 사진'은 한 말)"""
+    q = search_terms.normalize(q)
+    if not q:
+        return []
+    return [q] if q in search_terms.KO or " " not in q else q.split()
+
+
 def _match(photos: list[dict], q: str) -> list[dict]:
     """photos 중 AI 라벨이나 묶음 이름이 검색어와 맞는 사진 (확신 높은 순 → 최근 순).
     각 사진에 match(한국어 이름)와 confidence를 붙인다. 주소(url)는 아직 안 만듦."""
-    wanted = search_terms.labels_for(q)
-    groups = _group_keys_for(q)
-    if not wanted and not groups:
+    terms = _terms(q)
+    if not terms:
         return []
     found = []
     for p in photos:
-        best = None
-        for l in p.get("labels") or []:
-            if l.get("name", "").lower() in wanted and l.get("confidence", 0) >= SEARCH_MIN_CONF:
-                if best is None or l["confidence"] > best["confidence"]:
-                    best = l
-        if not best and group_of(p) not in groups:
-            continue
-        p["folder_name"] = FOLDER_NAME.get(p.get("folder"), "")
-        if best:   # 사전에 있는 말로 찾았으면 그 말 그대로 (풍경 → '풍경'), 아니면 라벨의 한국어 이름
-            p["match"] = q if q in search_terms.KO else search_terms.ko_name(best["name"])
+        names, confs = [], []
+        for t in terms:
+            ok, best = _hit(p, t)
+            if not ok:
+                break
+            if best:   # 사전에 있는 말로 찾았으면 그 말 그대로 (풍경 → '풍경'), 아니면 라벨의 한국어 이름
+                names.append(t if t in search_terms.KO else search_terms.ko_name(best["name"]))
+                confs.append(best["confidence"])
+            else:
+                names.append(GROUP_NAME[group_of(p)])
         else:
-            p["match"] = GROUP_NAME[group_of(p)]
-        p["confidence"] = round(best["confidence"]) if best else None
-        found.append(p)
+            p["folder_name"] = FOLDER_NAME.get(p.get("folder"), "")
+            p["match"] = " · ".join(dict.fromkeys(names))
+            p["confidence"] = round(min(confs)) if len(confs) == len(terms) else None
+            found.append(p)
     found.sort(key=lambda p: p.get("uploaded_at") or "", reverse=True)   # 같은 확신이면 최근 사진 먼저
     found.sort(key=lambda p: -(p["confidence"] or 0))
     return found
@@ -203,6 +224,8 @@ def open_photo(photo_id: int) -> dict | None:
     p["date"] = kst_date(p.get("uploaded_at"))
     p["viewed"] = kst_date(p.get("last_viewed"))
     p["labels"] = sorted(p.get("labels") or [], key=lambda l: -l.get("confidence", 0))
+    for l in p["labels"]:                     # 화면에는 한국어 이름 (누르면 그 말로 찾기)
+        l["ko"] = search_terms.ko_name(l.get("name", ""))
     if p["folder"] == "hold":
         p["remain"] = _remaining(p)
     p["group"] = group_of(p)

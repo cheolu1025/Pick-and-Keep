@@ -26,8 +26,8 @@
   <section class="group sr-result">
     <div class="grid">
       {% for p in photos %}
-      <article class="card vault-card">
-        <a href="/photo/{{ p.id }}" class="vault-thumb"><img src="{{ p.url }}" alt="{{ p.filename }}" loading="lazy"></a>
+      <article class="card vault-card" id="photo-{{ p.id }}">
+        <a href="/photo/{{ p.id }}?q={{ q|urlencode }}" class="vault-thumb"><img src="{{ p.url }}" alt="{{ p.filename }}" loading="lazy"></a>
         <p class="name" title="{{ p.filename }}">{{ p.filename }}</p>
         <div class="info">
           <span class="sr-match">{{ p.match }}{% if p.confidence %} {{ p.confidence }}%{% endif %}</span>
