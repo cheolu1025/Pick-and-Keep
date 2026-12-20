@@ -95,7 +95,8 @@
      추천 말은 내 사진에 많이 붙은 라벨, 사진이 없으면 예시 말 #}
   {% set sc = home.search if home else {"words": ["바다", "강아지", "노을", "음식"], "q": none, "count": 0, "thumbs": []} %}
   <div class="hk-c hk-find" id="find">
-    <p class="hk-find-top"><i aria-hidden="true">✦</i>AI로 사진 찾기</p>
+    <p class="hk-find-top"><i aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></i>사진 검색</p>
+    <p class="hk-find-lead">사진을 올릴 때 자동으로 붙은 라벨로 찾아요</p>
     <form class="hk-find-box" action="{{ url_for('search_view') }}" method="get" role="search">
       <span aria-hidden="true">⌕</span>
       <input type="search" name="q" placeholder="바다, 강아지, 노을 …" maxlength="30" aria-label="찾을 말">
@@ -108,7 +109,7 @@
       <span class="th">{% for t in sc.thumbs %}<img src="{{ t.url }}" alt="" loading="lazy">{% endfor %}{% if sc.count > sc.thumbs|length %}<em>+{{ sc.count - sc.thumbs|length }}</em>{% endif %}</span>
     </a>
     {% endif %}
-    <p class="hk-find-note">태그를 직접 달지 않아도, 사진을 올릴 때 AI가 알아본 것으로 찾아 줘요.</p>
+    <p class="hk-find-note">태그를 직접 달지 않아도 돼요. 라벨은 사진 크게 보기에서 볼 수 있어요.</p>
   </div>
 
   <a class="hk-c hk-space{% if pl %} is-{{ pl.state }}{% endif %}" href="/stats" style="background-image:url({{ url_for('static', filename='home/cherry.jpg') }})">
