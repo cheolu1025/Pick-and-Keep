@@ -404,7 +404,6 @@ def plan(uid: int | None = None) -> dict:
         "message": _plan_message(state, u, over_bytes, price),
         "price": price,
         "uploaded": uploaded,
-        "uploaded_count": db.count_uploads(uid),   # 올린 사진 수 (첫 화면 '골라낸 결과' 카드)
         "saved_by_picking": saved_by_picking,
         "saved_won": round(saved_by_picking / GB * price["per_gb"]),
     }

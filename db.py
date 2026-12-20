@@ -535,20 +535,6 @@ def get_uploaded_size(user_id: int | None = None) -> int:
     return int(row[0])
 
 
-def count_uploads(user_id: int | None = None) -> int:
-    """How many photos the user uploaded so far, saved or not.
-
-    The number that goes with get_uploaded_size() (that one is bytes). Compare with
-    the photos in keep + hold to show "uploaded 20, kept 12". The same photo
-    uploaded twice counts once (see record_upload).
-    """
-    who, params = _owner(user_id)
-    with _connect() as conn:
-        row = conn.execute(
-            f"SELECT COUNT(*) FROM upload_log WHERE 1 = 1{who}", params).fetchone()
-    return int(row[0])
-
-
 def count_uploads_today(user_id: int | None = None) -> int:
     """How many photos the user uploaded today. The day changes at midnight KST."""
     midnight = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0)

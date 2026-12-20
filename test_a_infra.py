@@ -277,14 +277,13 @@ def test_owners(u1: int, u2: int) -> None:
     assert db.record_upload(u2, 500) and db.record_upload(u2, 500)  # no hash: every call counts
     assert db.get_uploaded_size(u1) == 3000 and db.get_uploaded_size(u2) == 2000
     assert db.get_uploaded_size() == 5000
-    assert db.count_uploads(u1) == 2 and db.count_uploads(u2) == 3 and db.count_uploads() == 5
     assert db.count_uploads_today(u1) == 2 and db.count_uploads_today(u2) == 3
     with db._connect() as conn:  # h1 was uploaded two days ago -> not today, still in the total
         conn.execute("UPDATE upload_log SET uploaded_at = ? WHERE user_id = ? AND file_hash = 'h1'",
                      (db._hold_cutoff(2), u1))
     assert db.count_uploads_today(u1) == 1 and db.get_uploaded_size(u1) == 3000
     assert db.daily_upload_limit() == 200
-    ok("record_upload / get_uploaded_size / count_uploads / count_uploads_today (KST day, no double count)")
+    ok("record_upload / get_uploaded_size / count_uploads_today (KST day, no double count)")
 
     db.delete_photo_record("keep/2026/12/own_a.jpg")
     db.delete_photo_record("hold/2026/12/own_b.jpg")

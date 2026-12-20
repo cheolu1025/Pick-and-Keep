@@ -596,12 +596,6 @@ body.home .flash { margin-top: 16px; }
 /* 카드 3개 */
 .hk-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .hk-c { position: relative; background: var(--hk-sf); border-radius: 24px; padding: 20px; text-decoration: none; color: inherit; }
-.hk-how .ph { position: relative; height: 120px; border-radius: 18px; overflow: hidden; }
-.hk-how .ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.hk-how .ph i { position: absolute; left: 10px; top: 10px; width: 36px; height: 36px; border-radius: 50%; background: var(--hk-btn); color: var(--hk-btx);
-  display: grid; place-items: center; font-style: normal; }
-.hk-how ol { list-style: none; margin: 16px 0 0; padding: 0; }
-.hk-how li { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding: 9px 2px; font-size: .86rem; }
 .hk-space { overflow: hidden; padding: 0; min-height: 280px; color: #fff; background: center / cover; display: block; }
 .hk-space::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(35, 35, 25, .42), rgba(35, 35, 25, .65)); }
 .hk-space > * { position: absolute; }
@@ -949,15 +943,6 @@ body.picking .debug { margin-top: 30px; }
   body.picking .card .dest button, body.picking .card .dest button:first-child, body.picking .card .dest button:last-child { padding: 5px 9px; }
   body.picking .save-bar { left: 12px; right: 12px; transform: none; width: auto; max-width: none; border-radius: 22px; padding: 12px 14px; }
 }
-
-/* 첫 화면 왼쪽 카드: 사진 위에 한 줄 설명. 사진을 올린 뒤에는 세 줄이 '골라낸 결과' 숫자로 바뀐다 (.is-result) */
-.hk-how .ph::after { content: ""; position: absolute; inset: 35% 0 0; background: linear-gradient(180deg, transparent, rgba(30, 25, 18, .62)); }
-.hk-how .ph .cap { position: absolute; left: 16px; right: 16px; bottom: 12px; z-index: 1; color: #fff; font-size: .9rem; font-weight: 600; }
-.hk-how.is-result li { align-items: baseline; }
-.hk-how.is-result li a { display: flex; flex: 1; justify-content: space-between; align-items: baseline; text-decoration: none; color: inherit; }
-.hk-how.is-result li a:hover span { color: var(--hk-ac); }
-.hk-how.is-result li b { font-family: "Fraunces", var(--serif); font-style: italic; font-weight: 600; font-size: 1.2rem; line-height: 1; }
-.hk-how.is-result li b small { font-family: var(--sans); font-style: normal; font-weight: 400; font-size: .78rem; color: var(--muted); margin-left: 3px; }
 
 /* =====================================================================
    보관함: 묶음을 폴더처럼 (fd = folder). 표지 사진 최대 3장 + 이름 + 장수, 누르면 그 묶음의 사진만 보인다
