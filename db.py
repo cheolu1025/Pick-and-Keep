@@ -24,6 +24,8 @@ load_dotenv()
 FOLDERS = ("keep", "hold")
 DEFAULT_HOLD_DAYS = 60
 DEFAULT_KEEP_DAYS = 90            # same as KEEP_DAYS in deploy/setup_lifecycle.py
+DEFAULT_TRASH_DAYS = 30           # deleted photos wait this long in the trash
+TRASH_PREFIX = "trash/"           # S3 keys of trashed photos: "trash/" + the key they had
 DEFAULT_USER_ID = 1               # owner of photos saved before the login feature
 DEFAULT_STORAGE_LIMIT_MB = 1024   # free storage per user (keep + hold)
 DEFAULT_DAILY_UPLOAD_LIMIT = 200  # photos a user may upload for classification per day (KST)
@@ -49,6 +51,10 @@ KST = timezone(timedelta(hours=9))  # "today" for the daily upload limit
 # upload_log: one row per photo uploaded for classification, saved or not.
 #   Used for "what if you had backed up everything" and the daily limit.
 #   With a file_hash, the same photo from the same user is logged only once.
+# trash: photos the user deleted. The row is moved here from photos (same id and
+#   columns, plus deleted_at), so nothing that reads photos sees it any more:
+#   lists, the storage limit, the duplicate check, the hold alert. folder is
+#   where the photo was (keep / hold) and where a restore puts it back.
 _TABLE = """
 CREATE TABLE IF NOT EXISTS photos (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,6 +87,22 @@ CREATE TABLE IF NOT EXISTS upload_log (
     size         INTEGER NOT NULL,
     uploaded_at  TEXT NOT NULL,
     UNIQUE (user_id, file_hash)
+);
+CREATE TABLE IF NOT EXISTS trash (
+    id           INTEGER PRIMARY KEY,
+    filename     TEXT NOT NULL,
+    s3_key       TEXT NOT NULL UNIQUE,
+    folder       TEXT NOT NULL,
+    labels       TEXT,
+    size         INTEGER NOT NULL,
+    uploaded_at  TEXT NOT NULL,
+    last_viewed  TEXT NOT NULL,
+    file_hash    TEXT,
+    category     TEXT,
+    user_id      INTEGER NOT NULL,
+    thumb_key    TEXT,
+    kept_at      TEXT,
+    deleted_at   TEXT NOT NULL
 );
 """
 # Duplicate check is per user: two users may each keep the same photo.
@@ -562,6 +584,108 @@ def update_photo_location(old_s3_key: str, new_s3_key: str, new_folder: str) -> 
                 " WHERE s3_key = ?", (new_s3_key, now, old_s3_key))
         if cur.rowcount == 0:
             raise LookupError(f"no photo record for s3_key {old_s3_key!r}")
+
+
+# ---------- trash (deleted photos wait here before they are removed for good) ----------
+
+_PHOTO_COLUMNS = ("filename, labels, size, uploaded_at, file_hash, category,"
+                  " user_id, thumb_key")  # copied as they are between photos and trash
+
+
+def trash_period() -> timedelta:
+    """How long a deleted photo stays in the trash before purge_trash.py removes it.
+
+    .env TRASH_DEMO_MINUTES (demo mode) wins over TRASH_DAYS (default 30).
+    """
+    minutes = _positive_float("TRASH_DEMO_MINUTES")
+    if minutes:
+        return timedelta(minutes=minutes)
+    return timedelta(days=_positive_float("TRASH_DAYS") or DEFAULT_TRASH_DAYS)
+
+
+def trash_period_label() -> str:
+    """Human-readable trash period for screens, e.g. '30일' or '3분'."""
+    period = trash_period()
+    if period < timedelta(days=1):
+        return f"{period.total_seconds() / 60:g}분"
+    return f"{period.total_seconds() / 86400:g}일"
+
+
+def move_record_to_trash(s3_key: str, trash_key: str) -> None:
+    """Move a photo record from photos to trash (used by aws_utils.trash_photo).
+
+    The record keeps its id; s3_key becomes trash_key and deleted_at is now.
+    Both steps happen in one transaction, so the photo is never in both tables.
+    """
+    with _connect() as conn:
+        cur = conn.execute(
+            f"INSERT INTO trash (id, s3_key, folder, last_viewed, kept_at, deleted_at, {_PHOTO_COLUMNS})"
+            f" SELECT id, ?, folder, last_viewed, kept_at, ?, {_PHOTO_COLUMNS}"
+            " FROM photos WHERE s3_key = ?", (trash_key, _now(), s3_key))
+        if cur.rowcount == 0:
+            raise LookupError(f"no photo record for s3_key {s3_key!r}")
+        conn.execute("DELETE FROM photos WHERE s3_key = ?", (s3_key,))
+
+
+def restore_record_from_trash(trash_key: str, s3_key: str) -> None:
+    """Put a trashed photo record back into photos (used by aws_utils.restore_photo).
+
+    It returns to the folder it was in, with the same id. last_viewed (and
+    kept_at for keep) become now, as for a photo that was just moved there:
+    the hold period and the 90 days to Glacier IR start again.
+    Raises sqlite3.IntegrityError if the user saved the same photo again while
+    this one was in the trash (one hash per user).
+    """
+    now = _now()
+    with _connect() as conn:
+        cur = conn.execute(
+            f"INSERT INTO photos (id, s3_key, folder, last_viewed, kept_at, {_PHOTO_COLUMNS})"
+            f" SELECT id, ?, folder, ?, CASE WHEN folder = 'keep' THEN ? END, {_PHOTO_COLUMNS}"
+            " FROM trash WHERE s3_key = ?", (s3_key, now, now, trash_key))
+        if cur.rowcount == 0:
+            raise LookupError(f"no trash record for s3_key {trash_key!r}")
+        conn.execute("DELETE FROM trash WHERE s3_key = ?", (trash_key,))
+
+
+def get_trash(user_id: int | None = None) -> list[dict]:
+    """Photos in the trash, most recently deleted first (each has deleted_at)."""
+    who, params = _owner(user_id)
+    with _connect() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM trash WHERE 1 = 1{who} ORDER BY deleted_at DESC, id DESC",
+            params).fetchall()
+    return [_row_to_dict(r) for r in rows]
+
+
+def get_trash_photo(photo_id: int, user_id: int | None = None) -> dict | None:
+    """One trashed photo by id; None if there is none or it is another user's."""
+    who, params = _owner(user_id)
+    with _connect() as conn:
+        row = conn.execute(f"SELECT * FROM trash WHERE id = ?{who}",
+                           [photo_id, *params]).fetchone()
+    return _row_to_dict(row) if row else None
+
+
+def count_trash(user_id: int | None = None) -> int:
+    who, params = _owner(user_id)
+    with _connect() as conn:
+        row = conn.execute(f"SELECT COUNT(*) FROM trash WHERE 1 = 1{who}", params).fetchone()
+    return int(row[0])
+
+
+def get_expired_trash() -> list[dict]:
+    """Trashed photos of every user whose trash period is over (for purge_trash.py)."""
+    cutoff = (datetime.now(timezone.utc) - trash_period()).isoformat(timespec="seconds")
+    with _connect() as conn:
+        rows = conn.execute("SELECT * FROM trash WHERE deleted_at <= ? ORDER BY deleted_at",
+                            (cutoff,)).fetchall()
+    return [_row_to_dict(r) for r in rows]
+
+
+def delete_trash_record(s3_key: str) -> None:
+    """Forget a trashed photo for good. Call after its S3 objects are deleted."""
+    with _connect() as conn:
+        conn.execute("DELETE FROM trash WHERE s3_key = ?", (s3_key,))
 
 
 # ---------- hold alert (used by check_hold.py) ----------

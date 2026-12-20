@@ -1,11 +1,14 @@
-{# 여러 장 골라 한 번에 옮기기 (A 담당, photo_actions.py).
-   vault.html에서 쓰는 법:
+{# 여러 장 골라 한 번에 옮기기·지우기 (A 담당, photo_actions.py).
+   쓰는 법:
      사진 카드 안:  <input type="checkbox" class="pick" name="ids" value="{{ p.id }}" form="bulk-form" aria-label="{{ p.filename }} 고르기">
      목록 아래:     {% include "_bulk_bar.html" %}
+     (선택) 묶음 머리: <button type="button" class="pick-group">이 묶음 전체 선택</button>  → 같은 .group 안의 사진만 고름
    체크박스는 form="bulk-form"으로 아래 폼에 연결된다 (카드 안의 다른 폼과 겹치지 않음).
-   자바스크립트가 꺼져 있어도 체크하고 버튼을 누르면 옮겨진다. #}
-{% set to_folder = 'hold' if folder == 'keep' else 'keep' %}
-{% set to_name = '보류함' if folder == 'keep' else '평생 보관함' %}
+   버튼마다 보내는 곳이 다르다 (formaction). 자바스크립트가 꺼져 있어도 체크하고 버튼을 누르면 된다.
+   휴지통 화면에서는 {% set bulk_mode = 'trash' %} 를 먼저 두고 include 한다. #}
+{% set in_trash = bulk_mode is defined and bulk_mode == 'trash' %}
+{% set to_folder = 'hold' if folder is defined and folder == 'keep' else 'keep' %}
+{% set to_name = '보류함' if to_folder == 'hold' else '평생 보관함' %}
 <style>
   .vault-card { position: relative; }
   .pick { position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; margin: 0; accent-color: var(--ink); cursor: pointer; }
@@ -16,36 +19,57 @@
   }
   .bulk-bar .btn { cursor: pointer; }
   .bulk-bar .btn:disabled { opacity: .4; cursor: default; }
+  .pick-group { border: 0; background: none; padding: 4px 2px; font-size: .82rem; color: var(--muted); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  .pick-group:hover { color: var(--ink); }
 </style>
-<form id="bulk-form" class="bulk-bar" method="post" action="/photos/move">
+<form id="bulk-form" class="bulk-bar" method="post" action="{{ '/trash/restore' if in_trash else '/photos/move' }}">
   <input type="hidden" name="to" value="{{ to_folder }}">
   <input type="hidden" name="back" value="{{ request.full_path }}">
   <button type="button" class="btn" id="bulk-all">전체 선택</button>
   <span><b id="bulk-count">0</b>장 선택</span>
-  <button class="btn btn-dark" id="bulk-go">{{ to_name }}으로 옮기기</button>
+  {% if in_trash %}
+  <button class="btn btn-dark bulk-act" formaction="/trash/restore" data-ask="{n}장을 원래 보관함으로 되살릴까요?" data-busy="되살리는 중…">되살리기</button>
+  <button class="btn bulk-act" formaction="/trash/delete" data-ask="{n}장을 완전히 지울까요? 되돌릴 수 없어요." data-busy="지우는 중…">완전히 삭제</button>
+  {% else %}
+  <button class="btn btn-dark bulk-act" formaction="/photos/move" data-ask="{n}장을 {{ to_name }}으로 옮길까요?" data-busy="옮기는 중…">{{ to_name }}으로 옮기기</button>
+  <button class="btn bulk-act" formaction="/photos/delete" data-ask="{n}장을 휴지통으로 옮길까요? {{ trash_period }} 뒤에 완전히 지워져요." data-busy="옮기는 중…">휴지통으로</button>
+  {% endif %}
 </form>
 <script>
 (function () {
   var picks = Array.prototype.slice.call(document.querySelectorAll('.pick'));
   var count = document.getElementById('bulk-count');
-  var go = document.getElementById('bulk-go');
+  var acts = Array.prototype.slice.call(document.querySelectorAll('.bulk-act'));
   var all = document.getElementById('bulk-all');
+  function checked(list) { return list.filter(function (c) { return c.checked; }).length; }
   function update() {
-    var n = picks.filter(function (c) { return c.checked; }).length;
+    var n = checked(picks);
     count.textContent = n;
-    go.disabled = n === 0;
+    acts.forEach(function (b) { b.disabled = n === 0; });
     all.textContent = n === picks.length && n > 0 ? '선택 해제' : '전체 선택';
+    document.querySelectorAll('.pick-group').forEach(function (b) {      // 묶음마다: 다 골랐으면 '해제'
+      var mine = picks.filter(function (c) { return b.closest('.group').contains(c); });
+      b.textContent = checked(mine) === mine.length && mine.length ? '이 묶음 선택 해제' : '이 묶음 전체 선택';
+    });
+  }
+  function toggle(list) {
+    var on = list.some(function (c) { return !c.checked; });
+    list.forEach(function (c) { c.checked = on; });
+    update();
   }
   picks.forEach(function (c) { c.addEventListener('change', update); });
-  all.addEventListener('click', function () {
-    var on = picks.some(function (c) { return !c.checked; });
-    picks.forEach(function (c) { c.checked = on; });
-    update();
+  all.addEventListener('click', function () { toggle(picks); });
+  document.querySelectorAll('.pick-group').forEach(function (b) {
+    b.addEventListener('click', function () {
+      toggle(picks.filter(function (c) { return b.closest('.group').contains(c); }));
+    });
   });
   document.getElementById('bulk-form').addEventListener('submit', function (e) {
-    var n = picks.filter(function (c) { return c.checked; }).length;
-    if (!confirm(n + '장을 {{ to_name }}으로 옮길까요?')) { e.preventDefault(); return; }
-    go.disabled = true; go.textContent = '옮기는 중…';
+    var btn = e.submitter && e.submitter.dataset.ask ? e.submitter : acts[0];   // 어느 버튼을 눌렀는지
+    if (!confirm(btn.dataset.ask.replace('{n}', checked(picks)))) { e.preventDefault(); return; }
+    // 누른 버튼의 주소로 보낸다 (버튼을 바로 끄면 formaction이 무시되는 브라우저가 있어서 폼에 옮겨 적음)
+    this.action = btn.getAttribute('formaction');
+    setTimeout(function () { acts.forEach(function (b) { b.disabled = true; }); btn.textContent = btn.dataset.busy; }, 0);
   });
   update();
 })();

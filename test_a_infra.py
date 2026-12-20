@@ -290,6 +290,51 @@ def test_owners(u1: int, u2: int) -> None:
     db.delete_photo_record("hold/2026/12/own_b.jpg")
 
 
+def test_trash(u1: int, u2: int) -> None:
+    import sqlite3
+    import time
+
+    a = db.save_photo_record("t_a.jpg", "keep/2026/12/t_a.jpg", "keep", [{"name": "Food", "confidence": 99.0}],
+                             1000, "trash-h1", "food", user_id=u1, thumb_key="thumbs/2026/12/t_a.jpg")
+    b = db.save_photo_record("t_b.jpg", "hold/2026/12/t_b.jpg", "hold", [], 2000, "trash-h2", user_id=u1)
+    before = db.get_usage(u1)["total"]
+    db.move_record_to_trash("keep/2026/12/t_a.jpg", db.TRASH_PREFIX + "keep/2026/12/t_a.jpg")
+    assert db.get_photo(a) is None and db.is_duplicate("trash-h1", u1) is None
+    assert db.get_usage(u1)["total"] == before - 1000  # the trash is not counted against the limit
+    trashed = db.get_trash(u1)
+    assert [t["id"] for t in trashed] == [a] and trashed[0]["folder"] == "keep" and trashed[0]["deleted_at"]
+    assert trashed[0]["labels"][0]["name"] == "Food" and trashed[0]["thumb_key"]
+    assert db.get_trash_photo(a, u2) is None and db.count_trash(u1) == 1 and db.count_trash(u2) == 0
+    try:
+        db.move_record_to_trash("keep/2026/12/t_a.jpg", "trash/x")
+        raise AssertionError("trashing a missing photo did not fail")
+    except LookupError:
+        pass
+    db.restore_record_from_trash(db.TRASH_PREFIX + "keep/2026/12/t_a.jpg", "keep/2026/12/t_a.jpg")
+    back = db.get_photo(a, u1)
+    assert back["folder"] == "keep" and back["kept_at"] and back["category"] == "food" and db.count_trash() == 0
+    ok("trash: move_record_to_trash / get_trash / restore_record_from_trash (same id, own photos only, not in usage)")
+
+    db.move_record_to_trash("hold/2026/12/t_b.jpg", db.TRASH_PREFIX + "hold/2026/12/t_b.jpg")
+    again = db.save_photo_record("t_b2.jpg", "hold/2026/12/t_b2.jpg", "hold", [], 2000, "trash-h2", user_id=u1)
+    try:
+        db.restore_record_from_trash(db.TRASH_PREFIX + "hold/2026/12/t_b.jpg", "hold/2026/12/t_b.jpg")
+        raise AssertionError("restore of a photo that was saved again did not fail")
+    except sqlite3.IntegrityError:
+        assert db.count_trash(u1) == 1 and db.get_photo(b) is None  # nothing changed
+    assert db.trash_period_label() == "30일" and db.get_expired_trash() == []
+    os.environ["TRASH_DEMO_MINUTES"] = "0.0001"
+    time.sleep(1.1)
+    assert db.trash_period_label().endswith("분") and [t["id"] for t in db.get_expired_trash()] == [b]
+    os.environ["TRASH_DEMO_MINUTES"] = ""
+    db.delete_trash_record(db.TRASH_PREFIX + "hold/2026/12/t_b.jpg")
+    assert db.count_trash() == 0
+    for k in ("keep/2026/12/t_a.jpg", "hold/2026/12/t_b2.jpg"):
+        db.delete_photo_record(k)
+    assert again and db.get_photo(again) is None
+    ok("trash: restore refused when the photo was saved again, trash_period (30일 / demo), get_expired_trash")
+
+
 def test_upgrade_and_backup() -> None:
     import sqlite3
     from datetime import datetime, timezone
@@ -463,6 +508,42 @@ def test_aws() -> None:
                 db.delete_photo_record(k)
             ok("move_photos (3 photos at once hold -> keep -> hold, another user's photo skipped)")
 
+            import time
+
+            bin_keys = {}  # photo id -> key; two photos of user 1, one of user 2, the first with a thumbnail
+            for owner in (1, 1, 2):
+                k = aws_utils.upload_photo(img_path, "keep")
+                created_keys += [k, db.TRASH_PREFIX + k]
+                t = None
+                if not bin_keys:
+                    t = aws_utils.upload_thumbnail(img_path, k)
+                    created_keys.append(t)
+                bin_keys[db.save_photo_record("bin.jpg", k, "keep", [], len(original),
+                                              user_id=owner, thumb_key=t)] = k
+            b1, b2, b3 = bin_keys
+            out = aws_utils.trash_photos([b1, b2, b3, b1], 1)
+            assert out == {"trashed": [b1, b2], "skipped": [b3], "failed": []}
+            assert not exists(bin_keys[b1]) and exists(db.TRASH_PREFIX + bin_keys[b1])
+            assert exists(aws_utils.thumb_key_for(bin_keys[b1]))  # the thumbnail stays for the trash screen
+            assert db.get_photo(b1) is None and db.count_trash(1) == 2 and exists(bin_keys[b3])
+            with urllib.request.urlopen(aws_utils.get_thumb_url(db.get_trash_photo(b2, 1)), context=ctx) as r:
+                assert r.read() == original  # no thumbnail -> the trashed original is shown
+            assert aws_utils.restore_photos([b1, b3], 1) == {
+                "restored": [b1], "duplicate": [], "skipped": [b3], "failed": []}
+            assert exists(bin_keys[b1]) and not exists(db.TRASH_PREFIX + bin_keys[b1])
+            assert db.get_photo(b1, 1)["s3_key"] == bin_keys[b1]
+            assert aws_utils.trash_photos([b1], 1)["trashed"] == [b1]
+            assert aws_utils.purge_photos([b1, b3], 1) == {"purged": [b1], "skipped": [b3], "failed": []}
+            assert not exists(db.TRASH_PREFIX + bin_keys[b1]) and not exists(aws_utils.thumb_key_for(bin_keys[b1]))
+            os.environ["TRASH_DEMO_MINUTES"] = "0.0001"
+            time.sleep(1.1)
+            assert aws_utils.purge_expired_trash() == {"purged": [b2], "failed": []}
+            os.environ["TRASH_DEMO_MINUTES"] = ""
+            assert db.count_trash() == 0 and not exists(db.TRASH_PREFIX + bin_keys[b2])
+            aws_utils.delete_photo(bin_keys[b3])
+            db.delete_photo_record(bin_keys[b3])
+            ok("trash on S3: trash_photos -> restore_photos -> purge_photos / purge_expired_trash (thumbnail kept until purge)")
+
             import sqlite3
             import time
 
@@ -501,6 +582,7 @@ def main() -> None:
         test_hold_alert()
         u1, u2 = test_users()
         test_owners(u1, u2)
+        test_trash(u1, u2)
         test_upgrade_and_backup()
         if db_only:
             print("\nDB tests passed (S3 skipped: --db-only)")

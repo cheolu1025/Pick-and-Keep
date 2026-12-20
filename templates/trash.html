@@ -1,0 +1,40 @@
+{# 휴지통 화면 (A 담당, photo_actions.py). 지운 사진을 되살리거나 완전히 지운다 #}
+{% extends "base.html" %}
+{% block title %}휴지통 · Pick & Keep{% endblock %}
+{% block body_class %}home sub{% endblock %}
+{% block content %}
+<header class="hk-page">
+  <p class="hk-page-en" aria-hidden="true">Trash</p>
+  <div class="hk-page-text">
+    <h1 class="page-title">휴지통</h1>
+    <p class="page-sub">지운 사진은 {{ period }} 동안 여기에 있다가 완전히 지워져요.<br>그 전에는 원래 있던 보관함으로 되살릴 수 있어요. 휴지통의 사진은 저장 한도에 넣지 않아요.</p>
+  </div>
+  {% if photos %}<p class="hk-page-sum"><b>{{ photos|length }}</b>장<span>{{ total_size | size }}</span></p>{% endif %}
+</header>
+
+{% if photos %}
+<section class="group">
+  <div class="grid">
+    {% for p in photos %}
+    <article class="card vault-card" id="photo-{{ p.id }}">
+      <input type="checkbox" class="pick" id="pick-{{ p.id }}" name="ids" value="{{ p.id }}" form="bulk-form" aria-label="{{ p.filename }} 고르기">
+      {# 휴지통 사진은 크게 보기가 없다: 사진을 누르면 고르기 #}
+      <label class="vault-thumb" for="pick-{{ p.id }}"><img src="{{ p.url }}" alt="{{ p.filename }}" loading="lazy"></label>
+      <p class="name" title="{{ p.filename }}">{{ p.filename }}</p>
+      <div class="info">
+        <span>{{ p.from_name }}에서 · {{ p.deleted }}</span>
+        <span class="remain">{{ p.left }}</span>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% set bulk_mode = 'trash' %}
+{% include "_bulk_bar.html" %}
+{% else %}
+<div class="empty">
+  <p>휴지통이 비어 있어요.</p>
+  <a class="btn" href="/keep">평생 보관함으로</a>
+</div>
+{% endif %}
+{% endblock %}

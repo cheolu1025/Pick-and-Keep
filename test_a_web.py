@@ -191,6 +191,68 @@ def test_photo_actions(u1: int, u2: int) -> None:
         aws_utils.move_photo, aws_utils.get_download_url = real_move, real_url
 
 
+def test_trash_and_folders(u1: int, u2: int) -> None:
+    # stand-ins for S3: only the DB half of trash / restore / purge
+    real = aws_utils.trash_photo, aws_utils.restore_photo, aws_utils.purge_photo
+
+    def fake_trash(s3_key: str) -> str:
+        db.move_record_to_trash(s3_key, db.TRASH_PREFIX + s3_key)
+        return db.TRASH_PREFIX + s3_key
+
+    def fake_restore(trash_key: str) -> str:
+        db.restore_record_from_trash(trash_key, trash_key[len(db.TRASH_PREFIX):])
+        return trash_key[len(db.TRASH_PREFIX):]
+
+    aws_utils.trash_photo, aws_utils.restore_photo = fake_trash, fake_restore
+    aws_utils.purge_photo = lambda trashed: db.delete_trash_record(trashed["s3_key"])
+    try:
+        food = [db.save_photo_record(f"f{i}.jpg", f"keep/2026/12/f{i}.jpg", "keep", [], 100, f"fh{i}",
+                                     "food", user_id=u1) for i in range(3)]
+        dog = db.save_photo_record("d.jpg", "keep/2026/12/d.jpg", "keep", [], 100, "dh", "dog", user_id=u1)
+        theirs = db.save_photo_record("x.jpg", "keep/2026/12/x.jpg", "keep", [], 100, "xh", "food", user_id=u2)
+
+        c = app.test_client()
+        login(c, "cheolu")
+        folders = text(c.get("/keep", headers=PAGE))
+        assert 'href="/keep?group=food"' in folders and 'href="/keep?group=dog"' in folders
+        assert 'class="pick"' not in folders                       # folders first, photos inside
+        inside = text(c.get("/keep?group=food", headers=PAGE))
+        assert inside.count('class="pick"') == 3 and "d.jpg" not in inside and "휴지통으로" in inside
+        assert 'class="pick-group"' in text(c.get("/keep?group=all", headers=PAGE))
+        assert c.get("/keep?group=city", headers=PAGE).headers["Location"] == "/keep"  # empty group
+        ok("vault folders: groups as folders, one group inside, all photos with per-group select")
+
+        r = c.post("/photos/delete", data={"ids": [food[0], food[1], food[1], theirs, 9999],
+                                           "back": "/keep?group=food"})
+        assert r.status_code == 302 and r.headers["Location"] == "/keep?group=food"
+        assert db.count_trash(u1) == 2 and db.get_photo(theirs) is not None and db.count_trash(u2) == 0
+        assert "2장을 휴지통으로 옮겼어요" in text(c.get("/keep?group=food", headers=PAGE))
+        page = text(c.get("/trash", headers=PAGE))
+        assert "f0.jpg" in page and "f1.jpg" in page and "f2.jpg" not in page and "되살리기" in page
+        r = c.post(f"/photo/{dog}/delete", data={"back": "/keep"})    # the single delete button
+        assert r.headers["Location"] == "/keep" and db.get_photo(dog) is None and db.count_trash(u1) == 3
+        ok("delete = move to the trash (many at once or one), only my photos, shown on /trash")
+
+        other = app.test_client()
+        login(other, "chaemin")
+        assert "f0.jpg" not in text(other.get("/trash", headers=PAGE))
+        other.post("/trash/restore", data={"ids": [food[0]]})
+        other.post("/trash/delete", data={"ids": [food[0]]})
+        assert db.count_trash(u1) == 3                                 # someone else cannot touch it
+        c.post("/trash/restore", data={"ids": [food[0], dog]})
+        assert db.get_photo(food[0], u1)["folder"] == "keep" and db.get_photo(dog, u1) is not None
+        c.post("/trash/delete", data={"ids": [food[1]]})
+        assert db.count_trash(u1) == 0 and db.get_photo(food[1]) is None
+        assert "휴지통이 비어 있어요" in text(c.get("/trash", headers=PAGE))
+        assert c.post("/trash/restore", data={"ids": "abc"}).status_code == 400
+        anon = app.test_client()
+        assert anon.post("/photos/delete", data={"ids": [food[2]]}).status_code == 401
+        assert anon.get("/trash", headers=PAGE).headers["Location"].startswith("/login")
+        ok("trash: restore to where it was, delete for good, other users and visitors kept out")
+    finally:
+        aws_utils.trash_photo, aws_utils.restore_photo, aws_utils.purge_photo = real
+
+
 def test_cookie_secure() -> None:
     from flask import Flask
 
@@ -233,6 +295,7 @@ def main() -> int:
         test_login_required()
         u1, u2 = test_signup_and_login()
         test_photo_actions(u1, u2)
+        test_trash_and_folders(u1, u2)
         test_cookie_secure()
     finally:
         _remove_db()

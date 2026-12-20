@@ -18,6 +18,11 @@
 # of day is often missed when the Learner Lab session is off.
 17 * * * * cd /home/ubuntu/Pick-and-Keep && mkdir -p logs && venv/bin/python backup_db.py >> logs/backup_db.log 2>&1
 
+# purge_trash.py: delete photos whose time in the trash is over (30 days; a few minutes
+# with .env TRASH_DEMO_MINUTES). Every minute, so demo mode reacts quickly; it prints
+# nothing when there is nothing to delete.
+* * * * * cd /home/ubuntu/Pick-and-Keep && mkdir -p logs && venv/bin/python purge_trash.py >> logs/purge_trash.log 2>&1
+
 # cleanup_tmp.py (B): delete upload folders in tmp/ older than 24 hours (keeps _cache).
 # Server clock is UTC, so 19:00 UTC = 04:00 KST (not during the day / demo).
 0 19 * * * cd /home/ubuntu/Pick-and-Keep && mkdir -p logs && venv/bin/python cleanup_tmp.py >> logs/cleanup_tmp.log 2>&1

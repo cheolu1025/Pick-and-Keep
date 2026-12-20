@@ -2,7 +2,7 @@
 {% block title %}{{ p.filename }} · Pick & Keep{% endblock %}
 {% block body_class %}home sub{% endblock %}
 {% block content %}
-<p class="back"><a href="/{{ p.folder }}#photo-{{ p.id }}">← {{ folder_name }}</a></p>
+<p class="back"><a href="/{{ p.folder }}?group={{ p.group }}#photo-{{ p.id }}">← {{ folder_name }}</a></p>
 <figure class="photo-big">
   <img src="{{ p.url }}" alt="{{ p.filename }}">
 </figure>
@@ -30,7 +30,7 @@
     {% if p.folder == 'hold' %}
     <form method="post" action="/photo/{{ p.id }}/keep"><button class="btn btn-dark">평생 보관함으로</button></form>
     {% endif %}
-    <form method="post" action="/photo/{{ p.id }}/delete" onsubmit="return confirm('이 사진을 보관함에서 지울까요? 되돌릴 수 없어요.')"><button class="btn">삭제</button></form>
+    <form method="post" action="/photo/{{ p.id }}/delete" onsubmit="return confirm('이 사진을 휴지통으로 옮길까요? {{ trash_period }} 뒤에 완전히 지워져요.')"><input type="hidden" name="back" value="/{{ p.folder }}?group={{ p.group }}"><button class="btn">삭제</button></form>
   </div>
 </div>
 {% endblock %}
