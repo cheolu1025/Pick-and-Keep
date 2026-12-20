@@ -29,6 +29,7 @@
 | v2.6 로그인 화면·일괄 이동·내려받기 (12/07, 분담 변경) | A가 화면까지 만듦. `auth.py`(가입·로그인·로그아웃, 모든 화면에 로그인 요구, `auth.current_user_id()`), `photo_actions.py`(`POST /photos/move`, `GET /photo/<id>/download`), `aws_utils.move_photos(photo_ids, to_folder, user_id)`. 화면 파일 `login.html`, `signup.html`, `_account.html`, `_bulk_bar.html`. **보류함으로 옮기면 `last_viewed`가 그 시각으로 바뀜** (보류 기간이 옮긴 날부터 시작) | B: A 함수에 `user_id=auth.current_user_id()` 넘기기, 홈 화면 메뉴에 `{% include "_account.html" %}`. B 파일에 들어간 A 줄: `app.py` 4줄, `base.html` 1줄, `vault.html` 2줄, `photo.html` 1줄 |
 | v2.7 서버 반영 (12/08) | PR #15까지 서버에 반영. **사이트 입구 비밀번호는 껐다** (주소로 들어가면 바로 로그인 화면). 예전 사진은 처음 가입한 1번 계정의 것. 서버 `.env`에 `STORAGE_LIMIT_MB=1024`, `DAILY_UPLOAD_LIMIT=200`, `MAX_USERS=50`, `PRICE_BUNDLE_GB=50`, `PRICE_PER_BUNDLE_KRW=1000`. 로그인·가입은 IP당 1분에 10번까지 제출 가능(nginx, 넘으면 429 안내). DB는 1시간마다 S3 `backups/`에 백업 |  |
 | 🆕 v2.8 HTTPS·고정 주소 (12/10) | 사이트 주소가 `https://<이름>.duckdns.org`로 고정됨 (Lab을 다시 켜도 같음, 켠 직후 몇 분은 안 열릴 수 있음). 예전 `http://`·IP 주소로 들어와도 새 주소로 넘어감. 주소는 저장소에 적지 않고 따로 전달. 서버 `.env`에 `COOKIE_SECURE=true`(A 서버만, 로컬은 비워 둠) | 코드에서 바꿀 것 없음. 화면에서 주소를 직접 적을 일이 있으면 `/keep`처럼 앞부분 없이 적기 |
+| 🆕 v2.9 휴지통·폴더 보기 (12/20) | **삭제하면 휴지통으로 간다.** DB에 `trash` 표 추가(`photos`와 같은 열 + `deleted_at`), S3는 `trash/` 아래로 이동. 30일(`.env` `TRASH_DAYS`, 시연용 `TRASH_DEMO_MINUTES`) 뒤 `purge_trash.py`(cron 1분마다)가 완전히 삭제. `aws_utils.trash_photo(s3_key)`, `trash_photos`·`restore_photos`·`purge_photos`(여러 장), 화면 `/trash`, 경로 `POST /photos/delete`·`/trash/restore`·`/trash/delete`. 휴지통 사진은 `photos` 표에서 빠지므로 한도·중복 확인·보류 알림에 안 잡힘. **보관함은 묶음을 폴더처럼 보여 줌**: `/keep`·`/hold` = 폴더 목록, `?group=<키>` = 그 묶음 사진, `?group=all` = 예전처럼 전부. 여러 장 고르기 막대에 `휴지통으로` 버튼 | `vault.delete()`가 `aws_utils.trash_photo`를 부르도록 바꿈(예전 `delete_photo` + `delete_photo_record`는 '완전히 삭제'로 남아 있음). `vault.html`·`app.py vault_list`·`photo.html` 돌아가기 주소·`base.html` 메뉴·처리방침 문구 수정 |
 | 🆕 v2.3 라벨 형식 | `labels` 항목에 `area`(사진에서 물체가 차지하는 비율)도 포함 가능. JSON으로 그대로 저장되므로 A 쪽 변경 없음 | 없음 |
 
 > 변경 기록과 이유는 `docs/PickAndKeep_기능정리_발표노트.md` 2장(결정 기록)에도 남긴다.
@@ -297,6 +298,22 @@ def current_user_id() -> int | None:
 def move_photos(photo_ids: list[int], to_folder: str, user_id: int | None = None) -> dict:
     """{"moved": [id], "skipped": [id], "failed": [id]}. skipped = 없는 사진, 남의 사진, 이미 그 폴더.
     한 장이 실패해도 나머지는 옮김. 보류함으로 옮기면 last_viewed가 지금으로 바뀜"""
+
+# ===== A 담당: 휴지통 (12/20) =====
+def trash_photo(s3_key: str) -> str:
+    """삭제 대신 휴지통으로: S3 파일을 trash/ 아래로 옮기고 기록을 trash 표로 옮김. 휴지통 key 반환"""
+
+def trash_photos(photo_ids: list[int], user_id: int | None = None) -> dict:
+    """여러 장을 휴지통으로. {"trashed": [id], "skipped": [id], "failed": [id]}"""
+
+def restore_photos(photo_ids: list[int], user_id: int | None = None) -> dict:
+    """원래 있던 보관함으로 되살림. {"restored", "duplicate", "skipped", "failed"}
+    duplicate = 그 사이 같은 사진을 다시 저장한 경우(휴지통에 그대로 둠)"""
+
+def purge_photos(photo_ids: list[int] | None = None, user_id: int | None = None) -> dict:
+    """휴지통에서 완전히 삭제 (원본 + 썸네일 + 기록). photo_ids=None이면 그 사람 휴지통 전부"""
+
+# db.py: get_trash(user_id), get_trash_photo(id, user_id), count_trash(user_id), trash_period_label() → "30일"
 
 # ===== A 담당: aws_utils.py — 썸네일과 내려받기 =====
 def upload_thumbnail(thumb_path: str, s3_key: str) -> str:

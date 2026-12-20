@@ -5,11 +5,17 @@
 <header class="hk-page">
   <p class="hk-page-en" aria-hidden="true">{{ 'Keep' if folder == 'keep' else 'Hold' }}</p>
   <div class="hk-page-text">
+    {% if view == 'group' %}
+    <p class="fd-back"><a href="/{{ folder }}">← {{ folder_name }}</a></p>
+    <h1 class="page-title">{{ groups[0].name }}</h1>
+    <p class="page-sub">{{ folder_name }}의 '{{ groups[0].name }}' 묶음이에요. 사진을 누르면 크게 볼 수 있어요.</p>
+    {% else %}
     <h1 class="page-title">{{ folder_name }}</h1>
     <p class="page-sub">
-      {% if folder == 'keep' %}오래 남기기로 한 사진이에요. 사진을 누르면 크게 볼 수 있어요.
+      {% if folder == 'keep' %}오래 남기기로 한 사진이에요. {% if view == 'folders' %}묶음을 누르면 그 묶음의 사진이 보여요.{% else %}사진을 누르면 크게 볼 수 있어요.{% endif %}
       {% else %}{{ period }} 동안 한 번도 열어 보지 않은 사진은 정리할지 다시 물어봐요.<br>사진을 눌러 크게 보면 기간이 처음부터 다시 시작돼요.{% endif %}
     </p>
+    {% endif %}
   </div>
   {% if photos %}
   {% set ns = namespace(total=0) %}{% for p in photos %}{% set ns.total = ns.total + (p.size or 0) %}{% endfor %}
@@ -23,11 +29,32 @@
 <p class="vault-filter"><a href="/hold">보류함 전체 보기</a></p>
 {% endif %}
 
-{% if photos %}
+{% if photos and view == 'folders' %}
+{# 묶음을 폴더처럼: 표지 사진 3장 + 이름 + 장수. 누르면 그 묶음의 사진만 보인다 #}
+<div class="fd-grid">
+  {% for g in groups %}
+  {% set fs = namespace(size=0, old=0) %}
+  {% for p in g.photos %}{% set fs.size = fs.size + (p.size or 0) %}{% if p.remain and p.remain.old %}{% set fs.old = fs.old + 1 %}{% endif %}{% endfor %}
+  <a class="fd{% if fs.old %} is-old{% endif %}" href="/{{ folder }}?group={{ g.key }}">
+    <span class="fd-tab">{{ g.photos|length }}장</span>
+    <span class="fd-cover n{{ [g.photos|length, 3] | min }}">{% for p in g.photos[:3] %}<img src="{{ p.url }}" alt="" loading="lazy">{% endfor %}</span>
+    <span class="fd-name">{{ g.name }}</span>
+    <span class="fd-meta">{{ fs.size | size }}{% if fs.old %} · <em>오래 안 본 사진 {{ fs.old }}장</em>{% endif %}</span>
+  </a>
+  {% endfor %}
+</div>
+<p class="vault-filter fd-all"><a href="/{{ folder }}?group=all">묶음으로 나누지 않고 전부 보기</a></p>
+{% elif photos %}
+{% if view == 'all' and not only_old %}
+<p class="vault-filter"><a href="/{{ folder }}">묶음(폴더)으로 보기</a></p>
 <nav class="group-chips">{% for g in groups %}<a class="chip" href="#g-{{ g.key }}">{{ g.name }}<b>{{ g.photos|length }}</b></a>{% endfor %}</nav>
+{% endif %}
 {% for g in groups %}
 <section class="group" id="g-{{ g.key }}">
-  <div class="group-head"><h2>{{ g.name }}<span class="group-count">{{ g.photos|length }}장</span></h2></div>
+  {% if view == 'all' %}{# 묶음 하나만 볼 때는 위쪽 제목이 묶음 이름이라 여기서는 뺀다 #}
+  <div class="group-head"><h2>{{ g.name }}<span class="group-count">{{ g.photos|length }}장</span></h2>
+    {% if not only_old %}<button type="button" class="pick-group">이 묶음 전체 선택</button>{% endif %}</div>
+  {% endif %}
   <div class="grid">
     {% for p in g.photos %}
     <article class="card vault-card{% if p.remain and p.remain.old %} is-old{% endif %}" id="photo-{{ p.id }}">
@@ -44,7 +71,7 @@
       <div class="dest vault-actions">
         <form method="post" action="/photo/{{ p.id }}/keep"><input type="hidden" name="back" value="{{ request.full_path }}"><button>평생으로</button></form>
         <form method="post" action="/photo/{{ p.id }}/extend"><input type="hidden" name="back" value="{{ request.full_path }}"><button>연장</button></form>
-        <form method="post" action="/photo/{{ p.id }}/delete" onsubmit="return confirm('이 사진을 보관함에서 지울까요? 되돌릴 수 없어요.')"><button>삭제</button></form>
+        <form method="post" action="/photo/{{ p.id }}/delete" onsubmit="return confirm('이 사진을 휴지통으로 옮길까요? {{ trash_period }} 뒤에 완전히 지워져요.')"><input type="hidden" name="back" value="{{ request.full_path }}"><button>삭제</button></form>
       </div>
       {% endif %}
     </article>

@@ -130,10 +130,10 @@ def change_group(photo_id: int, key: str) -> dict | None:
 # ---------- 보류함 버튼 3개 (+ 평생 보관함 삭제) ----------
 
 def delete(photo_id: int) -> dict | None:
+    """삭제 = 휴지통으로 (A의 trash_photo가 S3 이동 + DB까지 처리). 휴지통에서 되살릴 수 있다"""
     p = db.get_photo(photo_id, current_uid())
     if p:
-        aws_utils.delete_photo(p["s3_key"])
-        db.delete_photo_record(p["s3_key"])
+        aws_utils.trash_photo(p["s3_key"])
     return p
 
 

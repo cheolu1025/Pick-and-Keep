@@ -510,8 +510,21 @@ def vault_list():
     photos = vault.list_photos(folder)
     if only_old:
         photos = [p for p in photos if p["remain"]["old"]]
+    groups = vault.group_photos(photos)
+    # 보기 방식: folders = 묶음을 폴더처럼 (기본) / group = 묶음 하나의 사진 / all = 묶음을 나누지 않고 전부
+    group = request.args.get("group", "")
+    if only_old or group == "all":
+        view = "all"
+    elif group in vault.GROUP_NAME:
+        view = "group"
+        groups = [g for g in groups if g["key"] == group]
+        if not groups:                      # 그 묶음이 비었으면(전부 옮기거나 지운 뒤) 폴더 목록으로
+            return redirect("/" + folder)
+        photos = groups[0]["photos"]
+    else:
+        view = "folders"
     return render_template("vault.html", folder=folder, folder_name=vault.FOLDER_NAME[folder],
-                           photos=photos, groups=vault.group_photos(photos),
+                           photos=photos, groups=groups, view=view,
                            only_old=only_old, period=db.hold_period_label())
 
 
@@ -549,8 +562,9 @@ def photo_action(photo_id, action):
         abort(404)
     name = p["filename"]
     if action == "delete":
-        flash(f"{name}을(를) 삭제했어요.")
-        return redirect("/" + p["folder"])
+        flash(f"{name}을(를) 휴지통으로 옮겼어요. {db.trash_period_label()} 뒤에 완전히 지워져요.")
+        back = request.form.get("back", "")
+        return redirect(back if back.startswith("/") and not back.startswith("//") else "/" + p["folder"])
     if action == "extend":
         flash(f"{name}의 보관 기간을 {db.hold_period_label()} 늘렸어요.")
     else:
