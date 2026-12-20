@@ -277,9 +277,6 @@ def record_upload(user_id: int, size: int, file_hash: str | None = None) -> bool
 def get_uploaded_size(user_id: int | None = None) -> int:
     """지금까지 올린 총 바이트 = "전부 백업했다면"의 크기"""
 
-def count_uploads(user_id: int | None = None) -> int:
-    """지금까지 올린 장수 (저장 여부와 무관, 같은 사진은 한 번). get_uploaded_size의 장수 버전 (12/19 추가)"""
-
 def count_uploads_today(user_id: int | None = None) -> int:
     """오늘 올린 장수. 날짜는 한국 시간 자정에 바뀜 (.env DAILY_UPLOAD_LIMIT 기본 200과 비교)"""
 
