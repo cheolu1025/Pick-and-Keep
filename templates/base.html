@@ -31,6 +31,7 @@
         <a href="/" {% if request.path == '/' %}aria-current="page"{% endif %}>홈</a>
         <a href="/keep" {% if request.path == '/keep' %}aria-current="page"{% endif %}>평생 보관함</a>
         <a href="/hold" {% if request.path == '/hold' %}aria-current="page"{% endif %}>보류함</a>
+        <a href="/search" {% if request.path == '/search' %}aria-current="page"{% endif %}>찾기</a>
         <a href="/stats" {% if request.path == '/stats' %}aria-current="page"{% endif %}>확보 용량</a>
         <a href="/trash" {% if request.path == '/trash' %}aria-current="page"{% endif %}>휴지통</a>
       </span>
